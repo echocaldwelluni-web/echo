@@ -66,59 +66,7 @@ const RINGS = 5
 export function VibrationField() {
   return (
     <div className="pointer-events-none absolute left-1/2 top-1/2 size-0">
-      {ARMS.map((arm) => (
-        <div
-          key={arm.key}
-          className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 ${arm.size}`}
-        >
-          <div
-            className={`echo-arm echo-arm-${arm.key} size-full rounded-full will-change-transform`}
-            style={{
-              background: arm.gradient,
-              maskImage: arm.mask,
-              WebkitMaskImage: arm.mask,
-            }}
-          />
-        </div>
-      ))}
-
-      {/* the spiral proper: two interleaved arms, counter-turning */}
-      {[1, 2].map((n) => (
-        <div
-          key={n}
-          className="absolute left-1/2 top-1/2 size-[150vmax] -translate-x-1/2 -translate-y-1/2"
-          style={{ maskImage: SPIRAL_FADE, WebkitMaskImage: SPIRAL_FADE }}
-        >
-          <svg viewBox="-500 -500 1000 1000" className="size-full">
-            <g className={`echo-spiral echo-spiral-${n} will-change-transform`}>
-              {SPIRAL_ARMS.map((d, i) => (
-                <path
-                  key={i}
-                  d={d}
-                  fill="none"
-                  stroke="#fff"
-                  strokeOpacity={n === 1 ? 0.2 : 0.12}
-                  strokeWidth={n === 1 ? 1.25 : 2}
-                  vectorEffect="non-scaling-stroke"
-                />
-              ))}
-            </g>
-          </svg>
-        </div>
-      ))}
-
-      {/* the pulse itself, riding out past the edges of the section */}
-      <div className="absolute left-1/2 top-1/2 size-[26vmax] -translate-x-1/2 -translate-y-1/2">
-        {Array.from({ length: RINGS }, (_, i) => (
-          <div
-            key={i}
-            className="echo-ring absolute inset-0 rounded-full border border-white/80 will-change-transform"
-          />
-        ))}
-      </div>
-
-      {/* keeps the logo legible where the arms are brightest */}
-      <div className="absolute left-1/2 top-1/2 size-[46vmax] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(20,179,79,0.55),rgba(20,179,79,0.18)_38%,transparent_68%)]" />
+      <div className="absolute left-1/2 top-1/2 size-[46vmax] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(37,211,102,0.18),rgba(37,211,102,0.04)_38%,transparent_68%)]" />
     </div>
   )
 }

@@ -12,9 +12,9 @@ const buttonVariants = cva(
         default:
           'bg-primary text-primary-foreground shadow-lg shadow-black/10 hover:-translate-y-0.5 hover:shadow-xl active:translate-y-0',
         onEcho:
-          'bg-white text-echo-ink shadow-[0_16px_40px_-16px_rgba(0,0,0,0.55)] hover:-translate-y-0.5 hover:bg-white active:translate-y-0',
+          'bg-white text-echo-ink shadow-[0_16px_40px_-16px_rgba(0,0,0,0.55)] hover:-translate-y-0.5 hover:bg-white active:translate-y-0 dark:bg-[#dfeae8] dark:text-[#071813]',
         ghostOnEcho:
-          'border border-white/35 bg-white/10 text-white backdrop-blur-sm hover:-translate-y-0.5 hover:border-white/60 hover:bg-white/20 active:translate-y-0',
+          'border border-white/35 bg-white/10 text-white backdrop-blur-sm hover:-translate-y-0.5 hover:border-white/60 hover:bg-white/20 active:translate-y-0 dark:border-[#29453d] dark:bg-[#0d1e1a]/80 dark:text-[#edf7f1] dark:hover:border-[#355b51] dark:hover:bg-[#132922]',
         outline:
           'border border-input bg-background hover:bg-accent hover:text-accent-foreground',
         ghost: 'hover:bg-accent hover:text-accent-foreground',

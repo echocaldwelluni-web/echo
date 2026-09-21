@@ -112,8 +112,8 @@ export function CallScene() {
           <div className="relative">
             <VibrationField />
 
-            <div className="echo-badge relative grid size-[22.2cqw] place-items-center rounded-full border border-white/50 bg-white/20 shadow-[0_30px_70px_-25px_rgba(0,0,0,0.55)] backdrop-blur-md">
-              <svg viewBox="0 0 24 24" className="size-[9.4cqw]" fill="#fff">
+            <div className="echo-badge relative grid size-[22.2cqw] place-items-center rounded-full border border-[#7fe2a2]/60 bg-[radial-gradient(circle_at_center,rgba(37,211,102,0.28),rgba(255,255,255,0.12)_48%,rgba(255,255,255,0.02)_100%)] shadow-[0_0_0_1px_rgba(127,226,162,0.2),0_24px_60px_-22px_rgba(0,0,0,0.7)] backdrop-blur-md dark:border-[#79dca3]/50 dark:bg-[radial-gradient(circle_at_center,rgba(37,211,102,0.24),rgba(14,31,26,0.7)_42%,rgba(14,31,26,0.2)_100%)]">
+              <svg viewBox="0 0 24 24" className="size-[9.4cqw] drop-shadow-[0_0_12px_rgba(37,211,102,0.7)]" fill="#f2fff7">
                 <path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25c1.1.37 2.3.57 3.5.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C11.4 21 3 12.6 3 2.9a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.2.2 2.4.57 3.5a1 1 0 0 1-.25 1L6.6 10.8Z" />
               </svg>
             </div>
@@ -138,10 +138,10 @@ export function CallScene() {
             {STATUSES.map((label, i) => (
               <div
                 key={label}
-                className={`echo-status echo-status-${i + 1} absolute inset-0 flex items-center justify-center gap-[1.6cqw] rounded-full border border-white/35 bg-white/[0.12] font-semibold tracking-[-0.01em] text-white backdrop-blur-md`}
+                className={`echo-status echo-status-${i + 1} absolute inset-0 flex items-center justify-center gap-[1.6cqw] rounded-full border border-[#7fe2a2]/40 bg-[#0d1e1a]/60 font-semibold tracking-[-0.01em] text-[#f4faf6] backdrop-blur-md dark:border-[#79dca3]/40 dark:bg-[#06130f]/80`}
                 style={{ fontSize: u(20) }}
               >
-                <span className="size-[1.25cqw] rounded-full bg-white" />
+                <span className="size-[1.25cqw] rounded-full bg-[#8ff0b6] shadow-[0_0_12px_rgba(143,240,182,0.7)]" />
                 {label}
               </div>
             ))}
