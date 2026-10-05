@@ -1,0 +1,13 @@
+# Scraping + website crawling now run on Apify (hosted) — no local containers.
+# This file only defines the API service for a containerized deployment.
+services:
+  api:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    environment:
+      - FRONTEND_PATH=/app/frontend
+    volumes:
+      - ./frontend:/app/frontend
+    env_file:
+      - ./backend/.env

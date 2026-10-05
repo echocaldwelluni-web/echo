@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Pencil — Levocred static mirror</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --brand-teal-50:#ecf6f8;--brand-teal-100:#d2e9ee;--brand-teal-200:#a8d3dd;--brand-teal-300:#6fb1c2;
+    --brand-teal-400:#3d8da4;--brand-teal-500:#1a7a9a;--brand-teal-600:#0d607d;--brand-teal-700:#094a5f;
+    --brand-teal-800:#073a4a;--brand-teal-900:#052b37;
+    --brand-aqua-50:#f1faf7;--brand-aqua-100:#e0f4ee;--brand-aqua-200:#c9ebe2;--brand-aqua-300:#a8e0d4;--brand-aqua-400:#7fcebd;
+    --ink-400:#94a3a8;--ink-500:#6b7780;--ink-600:#4b5563;--ink-700:#2b3a40;--ink-900:#0f2a33;
+    --surface-page:#f7f9f9;--surface-muted:#f2f5f5;--surface-sunken:#eef2f2;--surface-raised:#fff;
+    --border-subtle:#e6ebec;--border-default:#d6dedf;--border-strong:#b9c4c6;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;font-family:'Sora',sans-serif;background:var(--surface-page);color:var(--ink-700);}
+  .wrap{max-width:1120px;margin:0 auto;padding:0 24px;}
+  a{text-decoration:none;color:inherit;}
+
+  /* header */
+  header{padding:20px 0;}
+  .navbar{max-width:1120px;margin:0 auto;padding:0 24px;display:flex;align-items:center;justify-content:space-between;}
+  .logo{display:flex;align-items:center;gap:8px;font-weight:600;font-size:20px;color:var(--brand-teal-700);}
+  .logo svg{width:26px;height:26px;}
+  .nav-actions{display:flex;gap:12px;}
+  .btn{display:inline-flex;align-items:center;gap:6px;border-radius:999px;font-weight:600;font-size:14px;padding:10px 20px;border:1px solid transparent;cursor:pointer;}
+  .btn-outline{background:#fff;color:var(--brand-teal-700);border-color:rgba(9,74,95,.25);}
+  .btn-filled{background:var(--brand-teal-700);color:#fff;}
+
+  /* hero */
+  .hero{text-align:center;padding:60px 24px 40px;background:linear-gradient(180deg,#eef3f2,#f7f9f9);}
+  .badge{display:inline-flex;align-items:center;gap:8px;background:#fff;border-radius:999px;padding:8px 16px;font-size:13px;font-weight:500;box-shadow:0 1px 3px rgba(0,0,0,.06);margin-bottom:24px;}
+  .badge .y{background:#f26522;color:#fff;font-weight:700;border-radius:4px;padding:2px 6px;font-size:12px;}
+  h1{font-size:72px;line-height:1.05;letter-spacing:-1.44px;font-weight:600;margin:0 0 20px;
+     background:linear-gradient(to right,#094a5f,#0d607d,#073a4a);-webkit-background-clip:text;background-clip:text;color:transparent;}
+  .subhead{font-size:18px;color:var(--ink-500);margin-bottom:32px;}
+  .cta-row{display:flex;gap:12px;justify-content:center;margin-bottom:56px;}
+  .cta-row .btn{padding:14px 24px;font-size:16px;}
+  .stats{display:flex;gap:80px;justify-content:center;}
+  .stat-num{font-size:48px;font-weight:700;color:var(--brand-teal-700);}
+  .stat-rule{width:40px;height:2px;background:var(--brand-aqua-300);margin:8px auto;}
+  .stat-label{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-500);font-weight:600;}
+  .scroll-hint{margin-top:40px;font-size:12px;letter-spacing:.1em;color:var(--ink-500);}
+
+  section{padding:80px 0;}
+  .eyebrow{display:flex;align-items:center;gap:10px;color:var(--brand-teal-600);font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;margin-bottom:16px;}
+  .eyebrow::before{content:"";width:24px;height:2px;background:var(--brand-teal-400);}
+  h2{font-size:40px;font-weight:700;color:var(--ink-900);margin:0 0 12px;}
+  .section-sub{color:var(--ink-500);font-size:16px;margin-bottom:40px;}
+
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;}
+  .card{background:#fff;border:1px solid var(--border-subtle);border-radius:16px;padding:28px;box-shadow:0 2px 8px rgba(9,74,95,.04);}
+  .icon-chip{width:44px;height:44px;border-radius:10px;background:var(--brand-aqua-100);display:flex;align-items:center;justify-content:center;margin-bottom:20px;color:var(--brand-teal-600);}
+  .card h3{font-size:18px;margin:0 0 8px;color:var(--ink-900);}
+  .card p{font-size:14px;color:var(--ink-500);margin:0;line-height:1.5;}
+
+  /* testimonial */
+  .testimonial-card{position:relative;background:#fff;border-radius:20px;padding:56px 48px;display:flex;justify-content:space-between;align-items:center;gap:40px;overflow:hidden;}
+  .quote-mark{position:absolute;top:0;left:24px;font-size:180px;color:var(--brand-aqua-100);font-family:Georgia,serif;line-height:1;z-index:0;}
+  .testimonial-body{position:relative;z-index:1;max-width:700px;}
+  .client-logo{border:1px solid var(--ink-900);display:inline-block;padding:4px 10px;font-weight:700;letter-spacing:.05em;margin-bottom:24px;}
+  .testimonial-body blockquote{font-size:22px;line-height:1.5;color:var(--ink-900);margin:0 0 24px;font-weight:500;}
+  .testimonial-name{font-weight:700;color:var(--ink-900);}
+  .testimonial-role{color:var(--ink-500);font-size:14px;}
+  .avatar{width:110px;height:110px;border-radius:50%;background:var(--brand-aqua-300);border:2px solid var(--brand-aqua-300);flex-shrink:0;}
+
+  /* impact */
+  .impact-head{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:32px;}
+  .tabs{display:flex;background:#fff;border-radius:999px;padding:4px;box-shadow:0 1px 3px rgba(0,0,0,.08);}
+  .tab{padding:10px 20px;border-radius:999px;font-size:14px;font-weight:600;cursor:pointer;color:var(--ink-500);}
+  .tab.active{background:var(--brand-teal-700);color:#fff;}
+  table{width:100%;border-collapse:collapse;background:#fff;border-radius:16px;overflow:hidden;border:1px solid var(--border-subtle);}
+  th{text-align:left;background:var(--surface-muted);font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-500);padding:16px 24px;font-weight:700;}
+  td{padding:18px 24px;border-top:1px solid var(--border-subtle);font-size:15px;}
+  td.today{color:var(--ink-500);}
+  td.with-levo{color:var(--brand-teal-700);font-weight:700;}
+  td.workflow{font-weight:600;color:var(--ink-900);}
+
+  /* CTA form */
+  .cta-section{background:linear-gradient(135deg,var(--brand-teal-900),var(--brand-teal-600));border-radius:24px;padding:64px 40px;text-align:center;color:#fff;}
+  .cta-section .eyebrow{color:var(--brand-aqua-300);justify-content:center;}
+  .cta-section h2{color:#fff;}
+  .cta-section .section-sub{color:rgba(255,255,255,.75);}
+  .form-card{max-width:640px;margin:0 auto;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);border-radius:20px;padding:32px;backdrop-filter:blur(10px);}
+  .form-row{display:flex;gap:16px;margin-bottom:16px;}
+  input{width:100%;padding:14px 16px;border-radius:10px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.12);color:#fff;font-family:inherit;font-size:14px;}
+  input::placeholder{color:rgba(255,255,255,.65);}
+  .submit-btn{width:100%;padding:16px;border-radius:10px;background:#fff;color:var(--brand-teal-700);font-weight:700;font-size:15px;border:none;cursor:pointer;}
+  .email-line{margin-top:24px;font-size:14px;color:rgba(255,255,255,.8);}
+  .email-line a{text-decoration:underline;color:#fff;}
+
+  footer{padding:32px 0;border-top:1px solid var(--border-subtle);}
+  .footer-row{display:flex;justify-content:space-between;align-items:center;}
+  .footer-left{display:flex;align-items:center;gap:12px;color:var(--ink-500);font-size:14px;}
+  .footer-icons{display:flex;gap:16px;align-items:center;color:var(--ink-500);font-size:13px;}
+
+  @media (max-width:1024px){
+    .grid3{grid-template-columns:repeat(2,1fr);}
+    .nav-actions .btn-outline{display:none;}
+  }
+  @media (max-width:640px){
+    h1{font-size:40px;}
+    .stats{gap:32px;}
+    .stat-num{font-size:34px;}
+    .testimonial-card{flex-direction:column;text-align:center;}
+    .form-row{flex-direction:column;}
+    .footer-row{flex-direction:column;gap:16px;text-align:center;}
+    table{font-size:13px;}
+    th,td{padding:12px;}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="navbar">
+    <div class="logo">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M15 3L6 12l9 9" stroke="#094a5f" stroke-width="2.5" stroke-linecap="round"/></svg>
+      levocred
+    </div>
+    <div class="nav-actions">
+      <a href="#" class="btn btn-outline">See your ROI ↗</a>
+      <a href="#demo" class="btn btn-filled">Request a demo →</a>
+    </div>
+  </div>
+</header>
+
+<section class="hero">
+  <span class="badge"><span class="y">Y</span> Backed by <strong>Y Combinator</strong></span>
+  <h1>The Operating System<br/>for Structured Credit</h1>
+  <p class="subhead">Purpose-built AI for credit funds and originators.</p>
+  <div class="cta-row">
+    <a href="#demo" class="btn btn-filled">Request a demo →</a>
+    <a href="#" class="btn btn-outline">See your ROI ↗</a>
+  </div>
+  <div class="stats">
+    <div><div class="stat-num">$1B+</div><div class="stat-rule"></div><div class="stat-label">Capital monitored</div></div>
+    <div><div class="stat-num">30+</div><div class="stat-rule"></div><div class="stat-label">Facilities under surveillance</div></div>
+  </div>
+  <div class="scroll-hint">SCROLL ⌄</div>
+</section>
+
+<section class="wrap">
+  <div class="eyebrow">PLATFORM</div>
+  <h2>What Levocred Does</h2>
+  <p class="section-sub">Deliverables that enhance your existing workflows.</p>
+  <div class="grid3">
+    <div class="card"><div class="icon-chip">📄</div><h3>Borrowing Base Reports</h3><p>Loan tape in. Lender-ready PDF out.</p></div>
+    <div class="card"><div class="icon-chip">🎯</div><h3>Covenant Monitoring</h3><p>Catch every breach the day it happens — not at month-end.</p></div>
+    <div class="card"><div class="icon-chip">📝</div><h3>Credit Analysis &amp; IC Memos</h3><p>Deal tape to committee-ready memo in under 10 minutes.</p></div>
+    <div class="card"><div class="icon-chip">📑</div><h3>Lender Packages</h3><p>Stop assembling lender PDFs. Generate them.</p></div>
+    <div class="card"><div class="icon-chip">📈</div><h3>Treasury &amp; Cash Visibility</h3><p>Every facility's cash — live in one view.</p></div>
+    <div class="card"><div class="icon-chip">🗂️</div><h3>Centralized Facility Workspace</h3><p>Your system of record. Not whoever has the latest spreadsheet.</p></div>
+  </div>
+</section>
+
+<section class="wrap">
+  <div class="testimonial-card">
+    <span class="quote-mark">"</span>
+    <div class="testimonial-body">
+      <div class="client-logo">PIER</div>
+      <blockquote>"Levocred quickly and definitively reduced the amount of time we spend managing our portfolio. The tools are intuitive, adoption was easy, and the platform has helped our team get a level deeper understanding of our credit facilities."</blockquote>
+      <div class="testimonial-name">Jonathan DiBenedetto</div>
+      <div class="testimonial-role">Head of Operations &amp; Chief Compliance Officer, Pier Asset Management</div>
+    </div>
+    <div class="avatar"></div>
+  </div>
+</section>
+
+<section class="wrap">
+  <div class="impact-head">
+    <div>
+      <div class="eyebrow">IMPACT</div>
+      <h2>Before vs Levocred</h2>
+      <p class="section-sub" style="margin-bottom:0;">What changes the week you turn it on.</p>
+    </div>
+    <div class="tabs">
+      <div class="tab active">Credit Fund</div>
+      <div class="tab">Borrower</div>
+    </div>
+  </div>
+  <table>
+    <tr><th>Workflow</th><th>Today</th><th>With Levocred</th></tr>
+    <tr><td class="workflow">Borrowing base review</td><td class="today">1–2 days / facility</td><td class="with-levo">Same-day</td></tr>
+    <tr><td class="workflow">Covenant breach detection</td><td class="today">At month-end</td><td class="with-levo">Continuous</td></tr>
+    <tr><td class="workflow">IC memo turnaround</td><td class="today">5–10 days</td><td class="with-levo">&lt;10 minutes</td></tr>
+    <tr><td class="workflow">Lender package</td><td class="today">Hand-assembled</td><td class="with-levo">One-click PDF</td></tr>
+    <tr><td class="workflow">Cross-facility view</td><td class="today">Reconciled by hand</td><td class="with-levo">Live dashboard</td></tr>
+  </table>
+</section>
+
+<section class="wrap">
+  <div class="eyebrow">WHY US</div>
+  <h2>Why Levocred</h2>
+  <p class="section-sub">Not another spreadsheet, BI tool, or black-box AI.</p>
+  <div class="grid3">
+    <div class="card"><div class="icon-chip">📘</div><h3>Domain depth</h3><p>Trained on credit, not the internet. Built by a team experienced in credit workflows.</p></div>
+    <div class="card"><div class="icon-chip">🔐</div><h3>Audit-ready</h3><p>The same output ships to IC, auditor, and lender — no rework. Every number cited to source with deterministic output.</p></div>
+    <div class="card"><div class="icon-chip">⇄</div><h3>One rail, both sides</h3><p>The only platform serving both lender and originator workflows.</p></div>
+  </div>
+</section>
+
+<section class="wrap" id="demo">
+  <div class="cta-section">
+    <div class="eyebrow">GET STARTED</div>
+    <h2>See Levocred in action</h2>
+    <p class="section-sub">30-minute walkthrough. We'll run a real workflow on representative data.</p>
+    <div class="form-card">
+      <div class="form-row">
+        <input type="text" placeholder="Your name" />
+        <input type="email" placeholder="Work email" />
+      </div>
+      <input type="text" placeholder="Company" style="margin-bottom:16px;" />
+      <button class="submit-btn">Request a demo →</button>
+    </div>
+    <p class="email-line">Or email us directly at <a href="mailto:info@levocred.com">info@levocred.com</a></p>
+  </div>
+</section>
+
+<footer class="wrap">
+  <div class="footer-row">
+    <div class="footer-left">
+      <div class="logo" style="font-size:16px;">
+        <svg viewBox="0 0 24 24" fill="none" width="18" height="18"><path d="M15 3L6 12l9 9" stroke="#094a5f" stroke-width="2.5" stroke-linecap="round"/></svg>
+        levocred
+      </div>
+      <span>|</span>
+      <span>The Operating System for Structured Credit</span>
+    </div>
+    <div class="footer-icons">
+      <span>in</span><span>✉</span><span>© 2026 Levocred</span>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>

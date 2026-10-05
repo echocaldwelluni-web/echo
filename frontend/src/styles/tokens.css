@@ -1,0 +1,157 @@
+/* ── Design tokens (light, minimalist) ────────────────────────
+   Soft off-white surfaces, ink text, one calm teal accent (radar
+   motif), glassmorphism for floating panels. EB Garamond serif is
+   reserved for headlines; Inter carries the UI. */
+:root {
+  /* Surfaces */
+  --color-bg: #f6f7f9;
+  --color-surface: #ffffff;
+  --color-surface-2: #f1f2f5;
+  --color-surface-raised: #ffffff;
+
+  /* Borders */
+  --color-border: #e6e8ec;
+  --color-border-strong: #d2d5db;
+
+  /* Text (ink) */
+  --color-text: #1a1d23;
+  --color-text-muted: #5f6672;
+  --color-text-faint: #9aa1ac;
+
+  /* Accent — calm radar teal */
+  --color-primary: #0f766e;
+  --color-primary-hover: #115e59;
+  --color-accent: #0d9488;
+  --gradient-accent: linear-gradient(135deg, #14b8a6, #0f766e);
+
+  /* Ink buttons (primary actions) */
+  --color-ink: #1a1d23;
+  --color-ink-hover: #33383f;
+
+  /* Status */
+  --color-success: #059669;
+  --color-success-bg: rgba(5, 150, 105, 0.08);
+  --color-success-border: rgba(5, 150, 105, 0.25);
+  --color-error-bg: rgba(220, 38, 38, 0.06);
+  --color-error-text: #dc2626;
+  --color-error-border: rgba(220, 38, 38, 0.25);
+  --color-warning: #d97706;
+
+  /* Glass / translucency */
+  --glass-bg: rgba(26, 29, 35, 0.04);        /* subtle tint fills */
+  --glass-bg-hover: rgba(26, 29, 35, 0.07);
+  --glass-border: rgba(26, 29, 35, 0.08);
+  --glass-white: rgba(255, 255, 255, 0.68);  /* true glass panels */
+  --glass-blur: blur(18px);
+  --overlay-scrim: rgba(26, 29, 35, 0.28);
+
+  /* Shape */
+  --radius: 16px;
+  --radius-sm: 10px;
+  --radius-pill: 999px;
+  --shadow: 0 12px 40px rgba(26, 29, 35, 0.1);
+  --shadow-lg: 0 24px 64px rgba(26, 29, 35, 0.14);
+
+  /* Type */
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-serif: 'EB Garamond', Georgia, serif;
+}
+
+/* ── Page transition ──────────────────────────────────────── */
+.page-enter {
+  animation: page-fade 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes page-fade {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ── Shared primitives ────────────────────────────────────── */
+.pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 20px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.18s, border-color 0.18s, color 0.18s, transform 0.15s, box-shadow 0.18s, opacity 0.18s;
+  white-space: nowrap;
+}
+.pill-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.pill-btn--primary {
+  background: var(--color-ink);
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(26, 29, 35, 0.2);
+}
+.pill-btn--primary:hover:not(:disabled) {
+  background: var(--color-ink-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(26, 29, 35, 0.18);
+}
+
+.pill-btn--gradient {
+  background: var(--gradient-accent);
+  color: #fff;
+}
+.pill-btn--gradient:hover:not(:disabled) { filter: brightness(1.06); }
+
+.pill-btn--outline {
+  background: var(--color-surface);
+  border-color: var(--color-border-strong);
+  color: var(--color-text);
+}
+.pill-btn--outline:hover:not(:disabled) {
+  background: var(--color-surface-2);
+  border-color: var(--color-text-faint);
+}
+
+.pill-btn--ghost {
+  background: transparent;
+  color: var(--color-text-muted);
+}
+.pill-btn--ghost:hover:not(:disabled) { background: var(--glass-bg); color: var(--color-text); }
+
+.glass-panel {
+  background: var(--glass-white);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow);
+}
+
+.segmented-control {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  gap: 2px;
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+}
+.segmented-control button {
+  border: none;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 6px 13px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: background 0.18s, color 0.18s, box-shadow 0.18s;
+  white-space: nowrap;
+}
+.segmented-control button:hover:not(.is-active) { color: var(--color-text); }
+.segmented-control button.is-active {
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: 0 1px 4px rgba(26, 29, 35, 0.12);
+}

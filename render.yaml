@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: echo
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    port: 8000
+    envVars:
+      # ── Supabase ─────────────────────────────────────────────────────
+      # Set these in the Render dashboard (Dashboard > Environment)
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+
+      # ── URLs ──────────────────────────────────────────────────────────
+      # After your first deploy, copy your Render URL (e.g. https://echo-xxxx.onrender.com)
+      # and set both of these to that value in the Render dashboard.
+      # Then also add it to Supabase: Authentication > URL Config > Redirect URLs
+      - key: FRONTEND_URL
+        sync: false
+      - key: PUBLIC_API_URL
+        sync: false
+
+      # ── Fixed values ──────────────────────────────────────────────────
+      - key: FRONTEND_PATH
+        value: /app/frontend
