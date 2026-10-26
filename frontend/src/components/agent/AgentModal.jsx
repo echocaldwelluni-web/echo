@@ -23,13 +23,32 @@ export default function AgentModal({ sessionId, onClose }) {
   const [activeCall, setActiveCall] = useState(null)
   const [initiatedCalls, setInitiatedCalls] = useState(null)
 
-  // Load derived call context + businesses on open.
+  // Load the call context (prepared in the background during the chat) and
+  // the businesses. If the stored context is a step behind the latest
+  // messages, quietly re-fetch a few times until the refresh has caught up.
   useEffect(() => {
     let active = true
+    let timer = null
+    let tries = 0
+    const refetchIfStale = (data) => {
+      if (data.fresh || tries >= 4) return
+      tries += 1
+      timer = setTimeout(() => {
+        sessionsApi
+          .getAgentData(sessionId)
+          .then((next) => {
+            if (!active) return
+            setCallContext((current) => (current === data.call_context ? next.call_context || current : current))
+            refetchIfStale(next)
+          })
+          .catch(() => {})
+      }, 3000)
+    }
     sessionsApi
       .getAgentData(sessionId)
       .then((data) => {
         if (!active) return
+        refetchIfStale(data)
         setCallContext(data.call_context || '')
         setBusinesses(data.businesses || [])
         // Manual: pre-select every callable business. Assisted/Autopilot:
@@ -44,7 +63,10 @@ export default function AgentModal({ sessionId, onClose }) {
       })
       .catch((err) => active && setLoadError(err.message || 'Failed to load'))
       .finally(() => active && setLoading(false))
-    return () => { active = false }
+    return () => {
+      active = false
+      if (timer) clearTimeout(timer)
+    }
   }, [sessionId])
 
   // Combine the derived context with the user's must-not-miss additions.
@@ -59,7 +81,7 @@ export default function AgentModal({ sessionId, onClose }) {
   const regenerate = async () => {
     setRegenerating(true)
     try {
-      const data = await sessionsApi.getAgentData(sessionId)
+      const data = await sessionsApi.getAgentData(sessionId, { regenerate: true })
       setCallContext(data.call_context || '')
     } catch {
       // keep current text on failure
@@ -136,7 +158,7 @@ export default function AgentModal({ sessionId, onClose }) {
           <div>
             <h2 className="agent-modal-title">Agent mode</h2>
             <p className="agent-modal-subtitle">
-              Review the call context, pick which businesses to call, and launch the agent.
+              Check the brief, choose who Echo calls, and send it off.
             </p>
           </div>
           <div className="agent-header-actions">
@@ -145,7 +167,7 @@ export default function AgentModal({ sessionId, onClose }) {
               onClick={handleTestCall}
               disabled={testing || loading || !callContext.trim()}
             >
-              {testing ? 'Calling…' : (<><PhoneIcon /> Test call</>)}
+              {testing ? 'Calling you…' : (<><PhoneIcon /> Test on my phone</>)}
             </button>
             <button className="agent-close" onClick={onClose} aria-label="Close">✕</button>
           </div>
@@ -161,7 +183,7 @@ export default function AgentModal({ sessionId, onClose }) {
         {loading ? (
           <div className="agent-loading">
             <div className="agent-spinner" />
-            <span>Reading your conversation to build the call context…</span>
+            <span>Preparing the call brief…</span>
           </div>
         ) : loadError ? (
           <div className="agent-error-box">{loadError}</div>
@@ -172,49 +194,48 @@ export default function AgentModal({ sessionId, onClose }) {
             {/* Left: call context (AI-derived from the chat) */}
             <section className="agent-script">
               <div className="agent-targets-head">
-                <label className="agent-section-label" htmlFor="agent-context">Call context</label>
+                <label className="agent-section-label" htmlFor="agent-context">Call brief</label>
                 <button
                   type="button"
                   className="agent-regen"
                   onClick={regenerate}
                   disabled={regenerating}
                 >
-                  {regenerating ? 'Deriving…' : '↻ Regenerate from chat'}
+                  {regenerating ? 'Rewriting…' : 'Rewrite from the chat'}
                 </button>
               </div>
-              <p className="agent-context-hint">Auto-derived from your conversation — edit if needed.</p>
+              <p className="agent-context-hint">What Echo will say and ask on every call. Written from your conversation; edit anything.</p>
               <textarea
                 id="agent-context"
                 className="agent-script-input"
                 value={callContext}
                 onChange={(e) => setCallContext(e.target.value)}
-                placeholder="What's the goal of these calls? (derived from your chat)"
+                placeholder="What should Echo say and find out on these calls?"
                 disabled={regenerating}
               />
 
               <label className="agent-section-label agent-extra-label" htmlFor="agent-extra">
-                Must-not-miss info <span className="agent-optional">optional</span>
+                Always ask <span className="agent-optional">optional</span>
               </label>
               <p className="agent-context-hint">
-                Anything the caller must ask or mention on every call — e.g. hours, pricing, availability.
+                Anything Echo must cover on every call, such as hours, price, or availability.
               </p>
               <textarea
                 id="agent-extra"
                 className="agent-extra-input"
                 value={extraInfo}
                 onChange={(e) => setExtraInfo(e.target.value)}
-                placeholder="e.g. Always ask if they offer weekend appointments and confirm pricing."
+                placeholder="e.g. Ask about weekend appointments and confirm the price."
               />
             </section>
 
             {/* Right: business selection */}
             <section className="agent-targets">
               <div className="agent-targets-head">
-                <span className="agent-section-label">Businesses</span>
-                <label className="agent-selectall">
-                  <input type="checkbox" checked={allSelected} onChange={toggleAll} />
-                  Select all
-                </label>
+                <span className="agent-section-label">Who to call <span className="agent-count">{selected.size} of {callableIndices.length}</span></span>
+                <button type="button" className="agent-selectall" onClick={toggleAll}>
+                  {allSelected ? 'Clear all' : 'Select all'}
+                </button>
               </div>
 
               <div className="agent-list">
@@ -229,14 +250,15 @@ export default function AgentModal({ sessionId, onClose }) {
                       disabled={!biz.callable}
                       onChange={() => toggleOne(i)}
                     />
+                    <span className="agent-check" aria-hidden="true" />
                     <div className="agent-item-info">
                       <span className="agent-item-name">{biz.name || 'Unnamed business'}</span>
                       <span className="agent-item-meta">
-                        {biz.callable ? biz.phone : 'No phone number'}
-                        {biz.rating ? ` · ★ ${biz.rating}` : ''}
+                        {biz.callable ? biz.phone : 'No phone number listed'}
+                        {biz.rating ? <> <span className="agent-item-dot">·</span> ★ {biz.rating}</> : null}
                       </span>
                     </div>
-                    {recommended.has(i) && <span className="agent-item-badge">AI pick</span>}
+                    {recommended.has(i) && <span className="agent-item-badge">Echo's pick</span>}
                   </label>
                 ))}
               </div>
@@ -247,14 +269,16 @@ export default function AgentModal({ sessionId, onClose }) {
         {!loading && !loadError && !result && (
           <footer className="agent-modal-footer">
             {submitError && <span className="agent-footer-error">{submitError}</span>}
-            <span className="agent-selected-count">{selected.size} selected</span>
+            <span className="agent-selected-count">
+              {selected.size === 0 ? 'Pick at least one place' : `Echo will call ${selected.size} ${selected.size === 1 ? 'place' : 'places'}`}
+            </span>
             <button className="agent-btn-ghost" onClick={onClose} disabled={submitting}>Cancel</button>
             <button
               className="agent-btn-primary"
               onClick={handleInitiate}
               disabled={submitting || selected.size === 0 || !callContext.trim()}
             >
-              {submitting ? 'Launching…' : `Initiate agent (${selected.size})`}
+              {submitting ? 'Starting calls…' : selected.size === 1 ? 'Start the call' : `Start ${selected.size} calls`}
             </button>
           </footer>
         )}

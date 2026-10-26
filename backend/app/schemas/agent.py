@@ -23,6 +23,9 @@ class AgentData(BaseModel):
     """What the Agent-mode popup needs: the derived call context + the businesses."""
     call_context: str
     businesses: List[AgentBusiness]
+    # False when the stored context predates the latest messages and a refresh
+    # is running in the background; the client may re-fetch shortly.
+    fresh: bool = True
 
 
 class AgentInitiateBusiness(BaseModel):

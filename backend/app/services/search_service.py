@@ -31,6 +31,7 @@ async def run_search(supabase, auth_user, query: str, lat=None, lng=None) -> dic
     scraped_maps = {
         "keyword": keyword,
         "location": location,
+        "intent": parsed.get("intent"),
         "lat": lat,
         "lng": lng,
         "result_count": len(results),

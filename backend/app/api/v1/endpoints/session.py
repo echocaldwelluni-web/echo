@@ -107,12 +107,18 @@ async def delete_session(session_id: str, current_user=Depends(get_current_user)
 
 
 @router.get("/{session_id}/agent", response_model=AgentData)
-async def get_agent_data(session_id: str, current_user=Depends(get_current_user)):
-    """Return the call script + scraped businesses for the Agent-mode popup."""
+async def get_agent_data(
+    session_id: str, regenerate: bool = False, current_user=Depends(get_current_user)
+):
+    """Return the call context + businesses for the Agent-mode popup.
+
+    The context is prepared in the background during the chat, so this is
+    normally instant. `regenerate=true` forces a fresh derivation.
+    """
     supabase = _require_supabase()
     try:
         return await asyncio.to_thread(
-            agent_service.get_agent_data, supabase, current_user, session_id
+            agent_service.get_agent_data, supabase, current_user, session_id, regenerate
         )
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))

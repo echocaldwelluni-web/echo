@@ -18,7 +18,8 @@ export const sessionsApi = {
     apiClient.postStream(`${BASE}/${id}/messages/stream`, { content }, onEvent),
   startWebsiteCrawl: (id) => apiClient.post(`${BASE}/${id}/crawl-websites`, {}),
   websiteCrawlStatus: (id) => apiClient.get(`${BASE}/${id}/crawl-websites`),
-  getAgentData: (id) => apiClient.get(`${BASE}/${id}/agent`),
+  getAgentData: (id, { regenerate = false } = {}) =>
+    apiClient.get(`${BASE}/${id}/agent${regenerate ? '?regenerate=true' : ''}`),
   initiateAgent: (id, payload) => apiClient.post(`${BASE}/${id}/agent/initiate`, payload),
   testCall: (id, payload) => apiClient.post(`${BASE}/${id}/agent/test-call`, payload),
   callStatus: (id, callId) => apiClient.get(`${BASE}/${id}/agent/call/${callId}`),

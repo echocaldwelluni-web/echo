@@ -2,6 +2,15 @@ import { useEffect, useRef } from 'react'
 import { useChat } from '../../context/ChatContext'
 import MessageBubble from './MessageBubble'
 
+// While a reply is streaming the last assistant message already shows text,
+// so the typing dots only appear before the first token arrives.
+function lastIsStreaming(messages) {
+  // Any text in the last assistant slot (reply or a progress chip) means the
+  // dots would only duplicate it.
+  const last = messages[messages.length - 1]
+  return last && last.role === 'assistant' && (last.content || '').trim().length > 0
+}
+
 export default function MessageList() {
   const { messages, sending, loadingMessages } = useChat()
   const bottomRef = useRef(null)
@@ -25,11 +34,11 @@ export default function MessageList() {
         {messages.map((message, i) => (
           <MessageBubble key={i} message={message} />
         ))}
-        {sending && (
-          <div className="msg-row msg-row--assistant">
-            <div className="msg-avatar msg-avatar--ai">AI</div>
-            <div className="msg-bubble msg-bubble--typing">
-              <span /><span /><span />
+        {sending && !lastIsStreaming(messages) && (
+          <div className="msg msg--echo">
+            <div className="msg-mark" aria-hidden="true" />
+            <div className="msg-body">
+              <div className="msg-typing"><span /><span /><span /></div>
             </div>
           </div>
         )}

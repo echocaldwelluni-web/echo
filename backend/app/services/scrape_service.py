@@ -10,6 +10,7 @@ from typing import Any, Optional
 
 from app.core.config import settings
 from app.integrations.apify_client import TERMINAL, ApifyClient
+from app.integrations.google_places import GooglePlacesClient
 from app.schemas.scrape import ScrapeRequest, ScrapeStatusResponse
 
 logger = logging.getLogger(__name__)
@@ -21,8 +22,9 @@ _MAX_POLLS = 50  # ~150s ceiling
 
 
 class ScrapeService:
-    def __init__(self, client: Optional[ApifyClient] = None) -> None:
+    def __init__(self, client: Optional[ApifyClient] = None, places: Optional[GooglePlacesClient] = None) -> None:
         self.apify = client or ApifyClient()
+        self.places = places or GooglePlacesClient()
 
     def _build_input(self, req: ScrapeRequest) -> dict[str, Any]:
         # A Google Maps search URL centered on the exact lat/lng/zoom the user picked.
@@ -61,11 +63,21 @@ class ScrapeService:
         Uses a named location if given; otherwise centers on the user's coords.
         `limit` trims the run (a quick call only needs the top match).
         Returns the mapped, capped results.
-        """
-        if not self.apify.configured:
-            raise ValueError("Apify isn't configured. Set APIFY_TOKEN in the backend .env.")
 
+        With a Google Places key this is a single sub-second API call. Without
+        one it falls back to an Apify scraper run, which takes tens of seconds.
+        """
         limit = max(1, min(limit, MAX_RESULTS))
+
+        if self.places.configured:
+            if not location and (lat is None or lng is None):
+                raise ValueError("A location is required (none in the request and no coordinates).")
+            return await self.places.search(keyword, location=location, lat=lat, lng=lng, limit=limit)
+
+        if not self.apify.configured:
+            raise ValueError(
+                "No business lookup is configured. Set GOOGLE_PLACES_API_KEY (fast) or APIFY_TOKEN."
+            )
 
         if location:
             run_input = {

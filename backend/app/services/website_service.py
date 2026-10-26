@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from app.core.config import settings
+from app.integrations import website_reader
 from app.integrations.apify_client import TERMINAL, ApifyClient
 from app.repositories import client_repository, session_repository
 from app.services import assistant_service
@@ -83,6 +84,60 @@ def get_crawl_status(supabase, auth_user, session_id: str) -> dict:
 # ── background worker ──────────────────────────────────────────────────
 
 async def _run(supabase, client_id: str, session_id: str, targets: list[dict], summary: dict) -> None:
+    if settings.website_reader == "apify":
+        await _run_apify(supabase, client_id, session_id, targets, summary)
+    else:
+        await _run_direct(supabase, client_id, session_id, targets, summary)
+
+
+async def _run_direct(supabase, client_id: str, session_id: str, targets: list[dict], summary: dict) -> None:
+    """Fetch every site at once, then summarize each on its own thread as it lands."""
+
+    async def persist():
+        await asyncio.to_thread(
+            session_repository.update_session, supabase, session_id, client_id,
+            {"website_summaries": summary},
+        )
+
+    lock = asyncio.Lock()
+
+    async def handle(target: dict) -> None:
+        text, final_url = await website_reader.fetch_page(target["url"])
+        if text:
+            site_summary = await asyncio.to_thread(
+                assistant_service.summarize_website, target["business"], target["url"], text
+            )
+        else:
+            site_summary = "(Couldn't read this website.)"
+        async with lock:
+            summary["sites"].append({
+                "business": target["business"],
+                "url": final_url or target["url"],
+                "success": bool(text),
+                "summary": site_summary,
+                "crawled_at": _now(),
+            })
+            summary["completed"] = len(summary["sites"])
+            await persist()
+
+    try:
+        await asyncio.gather(*[handle(t) for t in targets])
+        summary["status"] = "done"
+        summary["finished_at"] = _now()
+        await persist()
+    except Exception as exc:
+        logger.error("website read failed for session %s: %s", session_id, exc)
+        summary["status"] = "error"
+        summary["error"] = str(exc)
+        try:
+            await persist()
+        except Exception:
+            pass
+    finally:
+        _active.discard(session_id)
+
+
+async def _run_apify(supabase, client_id: str, session_id: str, targets: list[dict], summary: dict) -> None:
     apify = ApifyClient()
 
     async def persist():
@@ -111,6 +166,9 @@ async def _run(supabase, client_id: str, session_id: str, targets: list[dict], s
             status = info.get("status", "")
             items = await apify.get_dataset_items(dataset_id) if dataset_id else []
 
+            # Every page that arrived since the last poll is summarized at the
+            # same time, each on its own thread, instead of one after another.
+            batch = []
             for item in items:
                 key = _norm_url(item.get("url") or item.get("loadedUrl") or "")
                 if not key or key in seen:
@@ -118,17 +176,23 @@ async def _run(supabase, client_id: str, session_id: str, targets: list[dict], s
                 seen.add(key)
                 target = target_by_url.get(key) or {"business": item.get("url"), "url": item.get("url")}
                 content = item.get("text") or item.get("markdown") or ""
-                # Summarize with Claude (sync SDK → run off the event loop).
-                site_summary = await asyncio.to_thread(
-                    assistant_service.summarize_website, target["business"], target["url"], content
-                )
-                summary["sites"].append({
-                    "business": target["business"],
-                    "url": target["url"],
-                    "success": bool(content),
-                    "summary": site_summary,
-                    "crawled_at": _now(),
-                })
+                batch.append((target, content))
+
+            if batch:
+                summaries = await asyncio.gather(*[
+                    asyncio.to_thread(
+                        assistant_service.summarize_website, t["business"], t["url"], c
+                    )
+                    for t, c in batch
+                ])
+                for (target, content), site_summary in zip(batch, summaries):
+                    summary["sites"].append({
+                        "business": target["business"],
+                        "url": target["url"],
+                        "success": bool(content),
+                        "summary": site_summary,
+                        "crawled_at": _now(),
+                    })
                 summary["completed"] = len(summary["sites"])
                 await persist()
 

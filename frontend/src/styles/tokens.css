@@ -18,11 +18,11 @@
   --color-text-muted: #5f6672;
   --color-text-faint: #9aa1ac;
 
-  /* Accent — calm radar teal */
-  --color-primary: #0f766e;
-  --color-primary-hover: #115e59;
-  --color-accent: #0d9488;
-  --gradient-accent: linear-gradient(135deg, #14b8a6, #0f766e);
+  /* Accent — Echo green (dark enough to read on white) */
+  --color-primary: #0b8f3d;
+  --color-primary-hover: #0a7a34;
+  --color-accent: #14b34f;
+  --gradient-accent: linear-gradient(135deg, #25d366, #0b8f3d);
 
   /* Ink buttons (primary actions) */
   --color-ink: #1a1d23;
@@ -55,6 +55,48 @@
   /* Type */
   --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
   --font-serif: 'EB Garamond', Georgia, serif;
+}
+
+/* ── Dark theme ───────────────────────────────────────────────
+   Toggled by the `dark` class on <html> (see src/theme.js). The
+   palette matches the landing page's deep greens. */
+:root.dark {
+  --color-bg: #071711;
+  --color-surface: #0d201c;
+  --color-surface-2: #122a24;
+  --color-surface-raised: #122a24;
+
+  --color-border: #1f3b33;
+  --color-border-strong: #2c4f45;
+
+  --color-text: #edf7f1;
+  --color-text-muted: #a9bfb5;
+  --color-text-faint: #6f877d;
+
+  --color-primary: #25d366;
+  --color-primary-hover: #3ddc78;
+  --color-accent: #25d366;
+  --gradient-accent: linear-gradient(135deg, #25d366, #0b8f3d);
+
+  --color-ink: #1a9c52;
+  --color-ink-hover: #22b35f;
+
+  --color-success: #3ddc78;
+  --color-success-bg: rgba(37, 211, 102, 0.12);
+  --color-success-border: rgba(37, 211, 102, 0.35);
+  --color-error-bg: rgba(248, 113, 113, 0.12);
+  --color-error-text: #f87171;
+  --color-error-border: rgba(248, 113, 113, 0.35);
+  --color-warning: #fbbf24;
+
+  --glass-bg: rgba(255, 255, 255, 0.05);
+  --glass-bg-hover: rgba(255, 255, 255, 0.09);
+  --glass-border: rgba(255, 255, 255, 0.09);
+  --glass-white: rgba(13, 32, 28, 0.78);
+  --overlay-scrim: rgba(0, 0, 0, 0.55);
+
+  --shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.55);
 }
 
 /* ── Page transition ──────────────────────────────────────── */

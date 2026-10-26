@@ -83,12 +83,38 @@ export async function mockRequest(method, path, body) {
   if (method === 'GET' && path === '/api/v1/auth/me') {
     return { id: 'mock-user', email: profile.email, full_name: `${profile.first_name} ${profile.last_name}`, avatar_url: null, role: 'client' }
   }
+  if (method === 'POST' && (path === '/api/v1/auth/login' || path === '/api/v1/auth/signup')) {
+    return { access_token: 'dev-mock-token', refresh_token: 'dev-mock-refresh', token_type: 'bearer' }
+  }
+  if (method === 'POST' && path === '/api/v1/auth/sync') {
+    return { id: 'mock-user', email: profile.email, full_name: `${profile.first_name} ${profile.last_name}`, avatar_url: null, role: 'client' }
+  }
+  if (method === 'POST' && path === '/api/v1/auth/logout') {
+    return { ok: true }
+  }
   if (method === 'GET' && path === '/api/v1/client/profile') {
     return { ...profile }
   }
   if (method === 'PUT' && path === '/api/v1/client/onboarding') {
     profile = { ...profile, ...body, onboarding_complete: true }
     return { ...profile }
+  }
+  if (method === 'POST' && path === '/api/v1/search') {
+    const query = (body?.query || '').trim()
+    const id = uid('session')
+    const keyword = query.split(/\s+/).slice(0, 3).join(' ') || 'places'
+    sessions.set(id, {
+      id,
+      session_name: query.slice(0, 60) || 'New chat',
+      created_at: now(),
+      updated_at: now(),
+      chat_history: [],
+      scraped_maps: { keyword, location: 'near you', intent: query, result_count: DENTISTS.length, results: DENTISTS, scraped_at: now() },
+      website_summaries: { status: 'running', total: 3, completed: 0, sites: [] },
+      scripts: {},
+      _firstReply: true,
+    })
+    return { needs_location: false, session_id: id, session_name: query.slice(0, 60) || 'New chat', keyword, location: 'near you', result_count: DENTISTS.length }
   }
   if (method === 'GET' && path === '/api/v1/billing/status') {
     return { has_payment_method: true }
@@ -177,12 +203,18 @@ export async function mockRequest(method, path, body) {
       call_context:
         'Your goal is to find a dental office ready to take a new, somewhat anxious adult patient soon. On each call, ask about availability this week, whether they handle nervous first-time patients gently, and what a first cleaning visit costs without insurance. You want to leave the call with a booked appointment or a clear next step.',
       businesses,
+      fresh: true,
     }
   }
   mm = m(/^\/api\/v1\/sessions\/([^/]+)\/agent\/initiate$/)
   if (mm && method === 'POST') {
-    const n = (body?.businesses || []).length
-    return { queued: n, message: `Queued ${n} call${n === 1 ? '' : 's'}.` }
+    const chosen = body?.businesses || []
+    const out = chosen.map((b, i) => {
+      const callId = uid('call')
+      calls.set(callId, { startedAt: Date.now() + i * 900 })
+      return { name: b.name, phone: b.phone, call_id: callId, status: 'initiated' }
+    })
+    return { initiated: out.length, failed: 0, calls: out, message: `Started ${out.length} call${out.length === 1 ? '' : 's'}` }
   }
   mm = m(/^\/api\/v1\/sessions\/([^/]+)\/agent\/test-call$/)
   if (mm && method === 'POST') {
@@ -207,6 +239,17 @@ export async function mockPostStream(path, body, onEvent) {
   const userMsg = body?.content || ''
   s.chat_history.push({ role: 'user', content: userMsg, created_at: now() })
   await wait(400)
+
+  if (s._firstReply) {
+    s._firstReply = false
+    const total = s.website_summaries?.total || 3
+    for (let done = 0; done <= total; done++) {
+      onEvent({ type: 'status', text: `Found ${DENTISTS.length} places. Reading their websites… ${done} of ${total} done.` })
+      if (s.website_summaries) s.website_summaries.completed = done
+      await wait(700)
+    }
+    if (s.website_summaries) { s.website_summaries.status = 'done'; s.website_summaries.finished_at = now() }
+  }
 
   const reply = cannedReply(userMsg)
   let acc = ''

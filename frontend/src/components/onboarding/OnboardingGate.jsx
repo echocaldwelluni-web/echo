@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { apiClient } from '../../api/client'
 import OnboardingModal from './OnboardingModal'
+import LocationPrompt from '../LocationPrompt'
 
 /**
  * Wraps protected content. On mount it loads the client profile and, if the
@@ -39,6 +40,7 @@ export default function OnboardingGate({ children }) {
   return (
     <>
       {children}
+      {status !== 'needed' && <LocationPrompt />}
       {status === 'needed' && (
         <OnboardingModal
           profile={profile}

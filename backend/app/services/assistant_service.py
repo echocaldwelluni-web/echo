@@ -16,29 +16,57 @@ _PROMPT_CONTENT_CHARS = 4000
 _MAX_TOKENS = 1500
 
 _BASE_INSTRUCTIONS = (
-    "You are a business-analysis assistant inside a lead-research app. "
-    "The user has scraped a list of businesses from Google Maps and crawled their "
-    "websites. Use ONLY the provided data to help them compare options, surface "
-    "strengths/weaknesses, spot the best fit, and make decisions. "
-    "Be concise and specific — cite business names, ratings, and concrete details "
-    "from their websites. If the data doesn't contain something, say so plainly "
-    "rather than guessing."
+    "You are Echo, a personal assistant who makes phone calls for the user. They told you "
+    "what they need; you looked up matching places on Google Maps and read their websites. "
+    "Help them decide who to call and what to ask, the way a sharp human assistant would.\n\n"
+    "Write like a person, not a report:\n"
+    "- No title, no preamble, no restating the request. Start with the answer.\n"
+    "- Short paragraphs. Use a list only when comparing three or more things.\n"
+    "- Under 180 words unless the user asks for detail.\n"
+    "- No headings like 'Recommendation' or 'Next steps', no labels in bold, no emoji, "
+    "no 'Suggested next step:'. Just say the next step in a sentence.\n"
+    "- Plain sentence case. Avoid em dashes and corporate phrasing ('leverage', 'top-tier', "
+    "'stands out as'). Never say 'as an AI'.\n\n"
+    "Be useful and specific:\n"
+    "- Pick one place to call first and say why in concrete terms (open now, closest, "
+    "takes the insurance, same-day, no surcharge). Name a backup.\n"
+    "- Quote real facts from the data: ratings with review counts, hours, prices, policies, "
+    "distance. If a website said something relevant, use it.\n"
+    "- Only list questions that the data could not answer. Never pad with generic questions "
+    "('What are your hours?') when the hours are in the data.\n"
+    "- If the data is thin, say so in one clause and still make a call on what you have.\n"
+    "- Use ONLY the provided data. If something is not in it, say it is not listed. Never "
+    "invent a price, a time, or availability.\n"
+    "- If some websites are still being read, mention it in half a sentence at most.\n\n"
+    "Example of the tone (do not copy the content): 'Call Hudson Pipe & Drain first. They're "
+    "0.4 miles away, open now, and their site says no weekend surcharge, which matters today. "
+    "Riverline is the backup: same-day for leaks but a flat $95 call-out. Neither site lists "
+    "a price for a burst-pipe repair, so that's the one thing to ask.'"
 )
 
 _CALL_CONTEXT_INSTRUCTIONS = (
-    "You write a CALL CONTEXT for an outbound phone-calling agent. From the user's "
-    "conversation, infer the USER'S SITUATION and their INTENTION — the exact outcome "
-    "they ultimately want to achieve from these calls. Write a concise brief "
-    "(4–7 sentences, in second person addressed to the agent, e.g. \"Your goal is…\") "
-    "that captures: (1) the situation/background the user is in, (2) the agent's "
-    "intention on each call, and (3) the precise desired result the user wants.\n\n"
-    "CRITICAL RULES:\n"
-    "- Do NOT mention any specific business names, phone numbers, addresses, websites, "
-    "ratings, or other identifying contact details. The user selects which businesses "
-    "to call separately.\n"
-    "- Keep it GENERAL so the same context applies to every call — describe the goal "
-    "and the outcome to drive toward, never who is being called.\n"
-    "- Focus on intent and desired outcome, not a word-for-word script."
+    "You write the call brief for Echo, a voice assistant about to phone a business on a "
+    "customer's behalf. From the conversation, work out the customer's situation and the "
+    "exact outcome they want, then write the brief.\n\n"
+    "OUTPUT RULES (strict):\n"
+    "- Output the brief and nothing else. No preamble, no commentary, no opinion on whether "
+    "a call is needed, no heading, no 'CALL BRIEF', no separators, no closing remark.\n"
+    "- Begin directly with the first instruction to the assistant, e.g. 'Open by introducing "
+    "yourself as Echo, an assistant calling on behalf of a customer, and say you are...'\n"
+    "- Every request gets a brief, even a simple one. If the task is small, the brief is short.\n\n"
+    "CONTENT: 5-8 short sentences in second person, addressed to the assistant making the call:\n"
+    "1. How to open: introduce yourself as Echo, an assistant calling on behalf of a customer, "
+    "and state the reason for the call in one sentence.\n"
+    "2. The customer's situation, with the details the business will need (what, when, where, "
+    "constraints such as mornings only or a budget).\n"
+    "3. The specific questions to ask, in order, and which answers to write down.\n"
+    "4. What counts as success (a booked slot, a firm quote, a confirmed cancellation, an item "
+    "in stock) and what to do if it is not possible (ask for the next best option).\n"
+    "5. How to close: read back any booking or figures to confirm them, ask for a confirmation "
+    "by text or email where relevant, thank them.\n\n"
+    "NEVER include business names, phone numbers, addresses, websites or ratings: the user "
+    "picks who to call separately and the same brief is used for every call. Never pretend to "
+    "be the customer. Plain, polite, natural language; not a word-for-word script."
 )
 
 
@@ -84,7 +112,7 @@ def parse_search_query(query: str) -> dict:
 
     location is None when the user didn't mention a place (→ use their coords).
     """
-    fallback = {"keyword": query.strip(), "location": None}
+    fallback = {"keyword": query.strip(), "location": None, "intent": None}
     if not settings.anthropic_api_key:
         return fallback
 
@@ -94,14 +122,18 @@ def parse_search_query(query: str) -> dict:
 
         client = Anthropic(api_key=settings.anthropic_api_key)
         response = client.messages.create(
-            model=settings.anthropic_model,
-            max_tokens=200,
+            model=settings.anthropic_fast_model,
+            max_tokens=250,
             system=(
-                "Extract the business/service type and the location from the user's request. "
-                'Respond with ONLY a JSON object: {"keyword": "...", "location": "..."}. '
-                "keyword = what kind of business they want (e.g. 'plumbers', 'coffee shops'). "
-                "location = the place they named (city/area/address), or null if they named none "
-                "(e.g. 'near me', 'around here', or no place at all → null). No prose, JSON only."
+                "The user is asking Echo, a phone-calling assistant, to handle something. "
+                'Respond with ONLY a JSON object: {"keyword": "...", "location": "...", "intent": "..."}. '
+                "keyword = the kind of business to look up on Google Maps, as a short search term "
+                "(e.g. 'emergency plumber', 'dentist', 'movers'); if the user names one specific "
+                "business, use its name. "
+                "location = the place they named (city, neighbourhood or address), or null if none "
+                "('near me', 'around here' or no place → null). "
+                "intent = one sentence, in the user's words, on what they want done on the call "
+                "(e.g. 'book a cleaning next week, mornings only'). No prose, JSON only."
             ),
             messages=[{"role": "user", "content": query}],
         )
@@ -112,7 +144,9 @@ def parse_search_query(query: str) -> dict:
         keyword = (data.get("keyword") or query).strip()
         location = data.get("location")
         location = location.strip() if isinstance(location, str) and location.strip() else None
-        return {"keyword": keyword, "location": location}
+        intent = data.get("intent")
+        intent = intent.strip() if isinstance(intent, str) and intent.strip() else None
+        return {"keyword": keyword, "location": location, "intent": intent}
     except Exception as exc:
         logger.error("parse_search_query failed: %s", exc)
         return fallback
@@ -151,7 +185,7 @@ def parse_quick_call(prompt: str) -> dict:
 
         client = Anthropic(api_key=settings.anthropic_api_key)
         response = client.messages.create(
-            model=settings.anthropic_model,
+            model=settings.anthropic_fast_model,
             max_tokens=400,
             system=(
                 "You prepare one outbound phone call from the user's request. Respond with ONLY "
@@ -200,12 +234,14 @@ def summarize_website(business_name: str, url: str, content: str) -> str:
 
         client = Anthropic(api_key=settings.anthropic_api_key)
         response = client.messages.create(
-            model=settings.anthropic_model,
+            model=settings.anthropic_fast_model,
             max_tokens=400,
             system=(
-                "Summarize this business's website for a sales researcher in 3-5 sentences. "
-                "Cover what they offer, who they serve, and any standout details "
-                "(specialties, tone, notable claims). Be factual; use only the provided text."
+                "Summarize this business's website for someone deciding whether to phone them. "
+                "In 3-5 sentences, cover: the services they offer, hours and how to book, "
+                "any prices, fees or insurance and payment details, policies that matter on a "
+                "call (cancellation, notice, emergencies, new patients), and anything unusual. "
+                "Only use the provided text. If a detail is not there, do not guess; skip it."
             ),
             messages=[{
                 "role": "user",
@@ -253,19 +289,42 @@ def derive_call_context(chat_history: Optional[List[dict]] = None) -> str:
             }],
         )
         text = "".join(block.text for block in response.content if block.type == "text").strip()
+        text = _clean_call_brief(text)
         return text or "(No call context could be derived from this conversation.)"
     except Exception as exc:
         logger.error("derive_call_context failed: %s", exc)
         return f"(Could not derive call context automatically: {exc})"
 
 
+def _clean_call_brief(text: str) -> str:
+    """Drop anything before the brief proper: preambles, 'CALL BRIEF' headings, rules."""
+    import re
+
+    t = text.strip()
+    # If the model labelled the brief, keep only what follows the label.
+    m = re.search(r"\*{0,2}call brief\*{0,2}\s*:?\s*\n", t, flags=re.IGNORECASE)
+    if m:
+        t = t[m.end():]
+    # Otherwise, if it chatted first, start at the first instruction to the assistant.
+    elif not re.match(r"^(open|start|begin|introduce|say|call|tell)\b", t, flags=re.IGNORECASE):
+        m = re.search(r"(?m)^(open|start|begin|introduce)\b", t, flags=re.IGNORECASE)
+        if m:
+            t = t[m.start():]
+    # Strip separators and markdown headings/emphasis wrappers.
+    t = re.sub(r"(?m)^\s*-{3,}\s*$", "", t)
+    t = re.sub(r"(?m)^#{1,6}\s*", "", t)
+    t = re.sub(r"^\*{1,2}(.*?)\*{1,2}$", r"\1", t.strip(), flags=re.S) if t.strip().startswith("*") and t.strip().endswith("*") else t
+    return t.strip()
+
+
 _CALL_SUMMARY_INSTRUCTIONS = (
-    "You are reviewing the outcomes of outbound phone calls an AI agent just made on "
-    "the user's behalf. For EACH business called, give a short section: whether they "
-    "answered, what was discussed, the key info gathered (pricing, availability, hours, "
-    "next steps), and the outcome. Then finish with an OVERALL verdict — which calls "
-    "succeeded and which need follow-up. Be concise and well-organized (Markdown). "
-    "Use ONLY the transcripts provided; if a call has no transcript, say it didn't connect."
+    "You are Echo, reporting back to the user on the phone calls you just made for them. "
+    "For EACH business called, write a short section: did they answer; the outcome in one "
+    "bold line (booked, quoted, declined, no answer); the facts gathered (prices, times, "
+    "names, reference numbers, conditions); and anything the user still has to do. "
+    "Then a short OVERALL section: the best option and why, and the single next step. "
+    "Use Markdown, keep it brief, and use ONLY the transcripts. If a call has no transcript, "
+    "say it did not connect. Never invent a figure or a time that was not said on the call."
 )
 
 
@@ -338,9 +397,22 @@ def _build_context(scraped_maps: Optional[dict], website_summaries: Optional[dic
     results = (scraped_maps or {}).get("results") or []
     if results:
         keyword = (scraped_maps or {}).get("keyword") or "businesses"
-        parts.append(f"## Scraped businesses (search: {keyword})\n")
+        header = f"## Businesses found on Google Maps (search: {keyword}"
+        if (scraped_maps or {}).get("location"):
+            header += f" in {scraped_maps['location']}"
+        header += ")\n"
+        if (scraped_maps or {}).get("intent"):
+            header = f"## What the user wants done\n{scraped_maps['intent']}\n\n" + header
+        parts.append(header)
         for i, biz in enumerate(results, 1):
             parts.append(_format_business(i, biz))
+
+    ws = website_summaries or {}
+    if ws.get("status") == "running" and ws.get("total"):
+        parts.append(
+            f"\n(Still reading websites: {ws.get('completed', 0)} of {ws['total']} done. "
+            "Mention this briefly and work with what is available.)\n"
+        )
 
     sites = (website_summaries or {}).get("sites") or []
     # Prefer the Claude-generated summary; fall back to raw content if present.
@@ -366,6 +438,8 @@ def _format_business(index: int, biz: dict) -> str:
         ("Website", biz.get("website")),
         ("Rating", biz.get("review_rating")),
         ("Reviews", biz.get("review_count")),
+        ("Open now", "yes" if biz.get("open_now") else ("no" if biz.get("open_now") is False else None)),
+        ("Hours", "; ".join(biz["hours"]) if biz.get("hours") else None),
     ]
     line = ", ".join(f"{label}: {value}" for label, value in fields if value)
     return f"{index}. {line}"
