@@ -1,0 +1,17 @@
+# Keep the Docker build context small and secrets out of the image
+**/node_modules
+**/dist
+**/.venv
+**/__pycache__
+**/.pytest_cache
+backend/.env
+backend/.env.*
+!backend/.env.example
+.git
+.github
+*.md
+*.csv
+*.db
+*.log
+.DS_Store
+gmapsdata
