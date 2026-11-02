@@ -124,17 +124,13 @@ export default function ChatComposer() {
           <SendIcon size={18} />
         </button>
       </div>
-      <p className="composer-hint">
-        {isNewChat
-          ? 'Name a place, or leave it out and Echo searches near you'
-          : `${questionsUsed}/${maxQuestions} questions used · Enter to send, Shift+Enter for a new line`}
       <p className={`composer-hint${voiceError ? ' error' : ''}`}>
         {voiceError
           ? voiceError
           : listening
             ? 'Listening… click the mic again to stop'
             : isNewChat
-              ? 'Name a place, or leave it out to search near your current location'
+              ? 'Name a place, or leave it out and Echo searches near you'
               : `${questionsUsed}/${maxQuestions} questions used · Enter to send, Shift+Enter for a new line`}
       </p>
     </div>
