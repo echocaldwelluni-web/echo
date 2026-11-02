@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { apiClient } from '../api/client'
 import { disableMockMode } from '../api/devMock'
+import { forgetLocationState } from '../api/search'
 
 const AuthContext = createContext(null)
 
@@ -34,6 +35,7 @@ export function AuthProvider({ children }) {
       // best-effort
     }
     disableMockMode()
+    forgetLocationState()
     localStorage.removeItem('access_token')
     localStorage.removeItem('refresh_token')
     setUser(null)

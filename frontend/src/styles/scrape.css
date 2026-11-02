@@ -125,7 +125,7 @@
 .scrape-input:focus {
   outline: none;
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.13);
+  box-shadow: 0 0 0 3px rgba(11, 143, 61, 0.13);
 }
 
 .scrape-slider {
@@ -234,7 +234,7 @@
   background: var(--color-primary);
   border: 3px solid #fff;
   border-radius: 50%;
-  box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.35), 0 2px 6px rgba(26, 29, 35, 0.3);
+  box-shadow: 0 0 0 2px rgba(11, 143, 61, 0.35), 0 2px 6px rgba(26, 29, 35, 0.3);
 }
 
 /* ── Status panel ──────────────────────────────────────────── */

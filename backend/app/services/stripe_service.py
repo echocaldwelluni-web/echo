@@ -56,9 +56,12 @@ def create_setup_intent(supabase, auth_user) -> dict:
     client = _resolve_client(supabase, auth_user)
     customer_id = _find_or_create_customer(stripe, supabase, auth_user, client)
 
+    # Stripe no longer accepts payment_method_types here; which methods are
+    # offered is managed in the Dashboard (Settings > Payment methods) and
+    # enabled dynamically. The frontend collects a card with the Card Element.
     setup_intent = stripe.SetupIntent.create(
         customer=customer_id,
-        payment_method_types=["card"],
+        automatic_payment_methods={"enabled": True, "allow_redirects": "never"},
         usage="off_session",  # so we can charge later for calls
     )
 

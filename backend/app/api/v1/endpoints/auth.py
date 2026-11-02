@@ -8,6 +8,11 @@ Flow:
   4. POST /auth/sync      → frontend calls this once (with the Bearer token) so the
      backend can create/update the matching row in the users table.
   5. GET  /auth/me        → returns the current user profile (requires Bearer token).
+
+Email/password:
+  POST /auth/signup {email, password, full_name} → tokens (or needs_confirmation)
+  POST /auth/login  {email, password}            → tokens
+  Both are followed by POST /auth/sync from the frontend, exactly like OAuth.
   6. POST /auth/refresh   → exchanges a refresh token for a new pair.
   7. POST /auth/logout    → signals logout (client discards tokens).
 """
@@ -21,11 +26,15 @@ from app.core.security import get_current_user
 from app.db.supabase import get_supabase_client
 from app.schemas.auth import (
     GoogleAuthResponse,
+    LoginRequest,
     RefreshRequest,
+    SignupRequest,
+    SignupResponse,
     TokenResponse,
     UserProfile,
 )
 from app.services import auth_service
+from app.services.auth_service import AuthError
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +66,38 @@ async def google_login():
             detail="Auth not configured — set SUPABASE_ANON_KEY",
         )
     return {"url": auth_service.generate_google_oauth_url()}
+
+
+def _require_auth():
+    if not settings.supabase_enabled or not settings.supabase_anon_key:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Auth not configured — set SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and SUPABASE_ANON_KEY",
+        )
+    return get_supabase_client()
+
+
+@router.post("/signup", response_model=SignupResponse)
+async def signup(body: SignupRequest):
+    """Create an email/password account. Returns tokens, or a confirmation notice."""
+    supabase = _require_auth()
+    try:
+        return await asyncio.to_thread(
+            auth_service.sign_up_with_password, supabase, body.email, body.password, body.full_name
+        )
+    except AuthError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+@router.post("/login", response_model=TokenResponse)
+async def login(body: LoginRequest):
+    """Sign in with email and password."""
+    _require_auth()
+    try:
+        tokens = await asyncio.to_thread(auth_service.sign_in_with_password, body.email, body.password)
+    except AuthError as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc))
+    return TokenResponse(**tokens)
 
 
 @router.post("/sync", response_model=UserProfile)

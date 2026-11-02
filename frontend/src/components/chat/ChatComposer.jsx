@@ -95,8 +95,8 @@ export default function ChatComposer() {
           className="composer-input"
           rows={1}
           placeholder={isNewChat
-            ? 'What are you looking for? e.g. “best coffee shops in Brooklyn” or “plumbers near me”'
-            : 'Send a message…'}
+            ? 'What do you need? e.g. “a plumber in Hoboken who can come today”'
+            : 'Ask a follow-up, or say who to call and what to ask…'}
           value={value}
           onChange={handleInput}
           onKeyDown={handleKeyDown}
@@ -124,6 +124,10 @@ export default function ChatComposer() {
           <SendIcon size={18} />
         </button>
       </div>
+      <p className="composer-hint">
+        {isNewChat
+          ? 'Name a place, or leave it out and Echo searches near you'
+          : `${questionsUsed}/${maxQuestions} questions used · Enter to send, Shift+Enter for a new line`}
       <p className={`composer-hint${voiceError ? ' error' : ''}`}>
         {voiceError
           ? voiceError

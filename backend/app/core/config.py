@@ -30,9 +30,19 @@ class Settings(BaseSettings):
         validation_alias="APIFY_WEBSITE_ACTOR",
     )
 
+    # Google Places API (New) — instant business lookup. When set, it replaces the
+    # Apify Maps scraper for searches (Apify stays as the fallback).
+    google_places_api_key: Optional[str] = Field(default=None, validation_alias="GOOGLE_PLACES_API_KEY")
+
+    # How business websites are read: "direct" fetches each site straight from
+    # the backend in parallel (seconds); "apify" uses the hosted crawler (slower).
+    website_reader: str = Field(default="direct", validation_alias="WEBSITE_READER")
+
     # Anthropic (Claude) — powers the in-chat business-analysis assistant.
     anthropic_api_key: Optional[str] = Field(default=None, validation_alias="ANTHROPIC_API_KEY")
     anthropic_model: str = Field(default="claude-sonnet-4-6", validation_alias="ANTHROPIC_MODEL")
+    # Small, fast model for request parsing and per-website summaries.
+    anthropic_fast_model: str = Field(default="claude-haiku-4-5-20251001", validation_alias="ANTHROPIC_FAST_MODEL")
 
     # Bland AI — outbound voice-calling agent (provides the from-number itself).
     bland_api_key: Optional[str] = Field(default=None, validation_alias="BLAND_API_KEY")
@@ -58,6 +68,13 @@ class Settings(BaseSettings):
     # Scrape job polling
     poll_interval_seconds: int = 5
     poll_timeout_seconds: int = 360
+
+    # Email sign-up: when False (default) new accounts are confirmed on the spot
+    # and signed in immediately. When True, Supabase sends a confirmation email
+    # and the user signs in after clicking it.
+    signup_requires_email_confirmation: bool = Field(
+        default=False, validation_alias="SIGNUP_REQUIRES_EMAIL_CONFIRMATION"
+    )
 
     # Supabase — required for auth, optional for everything else
     supabase_url: Optional[str] = None

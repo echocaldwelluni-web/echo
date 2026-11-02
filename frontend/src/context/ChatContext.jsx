@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { sessionsApi } from '../api/sessions'
-import { searchApi, getGeolocation } from '../api/search'
+import { searchApi, resolveLocation } from '../api/search'
 
 const ChatContext = createContext(null)
 
@@ -15,6 +15,8 @@ export function ChatProvider({ children }) {
   const [sessions, setSessions] = useState([])
   const [activeId, setActiveId] = useState(null)
   const [messages, setMessages] = useState([])
+  // Search metadata + places for the active session (drives the context strip).
+  const [activeMeta, setActiveMeta] = useState(null)
 
   const [loadingSessions, setLoadingSessions] = useState(true)
   const [loadingMessages, setLoadingMessages] = useState(false)
@@ -38,10 +40,12 @@ export function ChatProvider({ children }) {
     if (id === activeId) return
     setActiveId(id)
     setMessages([])
+    setActiveMeta(null)
     setLoadingMessages(true)
     try {
       const detail = await sessionsApi.get(id)
       setMessages(detail.chat_history || [])
+      setActiveMeta(metaFrom(detail.scraped_maps))
     } catch {
       setMessages([])
     } finally {
@@ -53,6 +57,7 @@ export function ChatProvider({ children }) {
   const openNewChat = useCallback(() => {
     setActiveId(null)
     setMessages([])
+    setActiveMeta(null)
     setDraftMessage('')
   }, [])
 
@@ -96,8 +101,10 @@ export function ChatProvider({ children }) {
       }
 
       await sessionsApi.sendMessageStream(sessionId, text, (event) => {
-        if (event.type === 'delta') {
-          setLastAssistant((c) => c + event.text)
+        if (event.type === 'status') {
+          setLastAssistant((c) => (c ? c : `_${event.text}_`))
+        } else if (event.type === 'delta') {
+          setLastAssistant((c) => (c.startsWith('_') && c.endsWith('_') ? event.text : c + event.text))
         } else if (event.type === 'limit') {
           setLastAssistant(() => event.message)
         } else if (event.type === 'error') {
@@ -127,7 +134,7 @@ export function ChatProvider({ children }) {
     setSending(true)
 
     try {
-      const coords = await getGeolocation()  // best-effort; triggers permission prompt
+      const coords = await resolveLocation()  // live fix, else the one remembered at sign-in
       const res = await searchApi.run({ query: text, lat: coords?.lat, lng: coords?.lng })
 
       if (res.needs_location) {
@@ -140,16 +147,27 @@ export function ChatProvider({ children }) {
 
       const sessionId = res.session_id
       setActiveId(sessionId)
+      setActiveMeta({ keyword: res.keyword, location: res.location, result_count: res.result_count, results: [] })
+      sessionsApi.get(sessionId).then((d) => setActiveMeta(metaFrom(d.scraped_maps))).catch(() => {})
       setSessions((prev) => [
         { id: sessionId, session_name: res.session_name, status: 'active' },
         ...prev.filter((s) => s.id !== sessionId),
       ])
 
-      // Scrape is done + saved server-side; now stream the analysis of the results.
-      setLastAssistant(() => '')
+      // Scrape is done + saved server-side. The backend now reads the websites
+      // (reporting progress) and then streams an analysis that includes them.
+      setLastAssistant(() => `_Found ${res.result_count} ${res.result_count === 1 ? 'place' : 'places'}. Reading their websites…_`)
+      let streamed = false
       await sessionsApi.sendMessageStream(sessionId, text, (event) => {
-        if (event.type === 'delta') {
-          setLastAssistant((c) => c + event.text)
+        if (event.type === 'status') {
+          if (!streamed) setLastAssistant(() => `_${event.text}_`)
+        } else if (event.type === 'delta') {
+          if (!streamed) {
+            streamed = true
+            setLastAssistant(() => event.text)
+          } else {
+            setLastAssistant((c) => c + event.text)
+          }
         } else if (event.type === 'limit') {
           setLastAssistant(() => event.message)
         } else if (event.type === 'error') {
@@ -159,7 +177,7 @@ export function ChatProvider({ children }) {
         }
       })
     } catch (err) {
-      setLastAssistant((c) => (c && !c.startsWith('🔎') ? c : `⚠️ ${err.message || 'Search failed.'}`))
+      setLastAssistant((c) => (c && !c.startsWith('🔎') && !c.startsWith('_') ? c : `⚠️ ${err.message || 'Search failed.'}`))
     } finally {
       setSending(false)
     }
@@ -209,6 +227,7 @@ export function ChatProvider({ children }) {
     sessions,
     activeId,
     messages,
+    activeMeta,
     loadingSessions,
     loadingMessages,
     sending,
@@ -233,6 +252,18 @@ export function ChatProvider({ children }) {
   }
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>
+}
+
+function metaFrom(scraped) {
+  if (!scraped || typeof scraped !== 'object') return null
+  const results = Array.isArray(scraped.results) ? scraped.results : []
+  return {
+    keyword: scraped.keyword || null,
+    location: scraped.location || null,
+    intent: scraped.intent || null,
+    result_count: scraped.result_count ?? results.length,
+    results,
+  }
 }
 
 export function useChat() {

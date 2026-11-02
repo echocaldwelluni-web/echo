@@ -1,29 +1,88 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { apiClient } from '../api/client'
 import { enableMockMode } from '../api/devMock'
 import BrandIcon from '../components/BrandIcon'
+import ThemeToggle from '../components/ThemeToggle'
+
+const MODES = {
+  signin: { title: 'Welcome back', subtitle: 'Sign in, tell Echo who to call, and read the transcript when it’s done.', submit: 'Sign in' },
+  signup: { title: 'Create your account', subtitle: 'A minute to set up. Then Echo starts making calls for you.', submit: 'Create account' },
+}
 
 export default function Login() {
-  const { user, loading } = useAuth()
+  const { user, loading, setUser } = useAuth()
   const navigate = useNavigate()
-  const [isRedirecting, setIsRedirecting] = useState(false)
+  const [params, setParams] = useSearchParams()
+  const mode = params.get('mode') === 'signup' ? 'signup' : 'signin'
+
+  const [form, setForm] = useState({ name: '', email: '', password: '' })
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+  const [notice, setNotice] = useState(null)
 
   useEffect(() => {
     if (!loading && user) navigate('/app', { replace: true })
   }, [user, loading, navigate])
 
+  const switchMode = (next) => {
+    setError(null)
+    setNotice(null)
+    setParams(next === 'signup' ? { mode: 'signup' } : {}, { replace: true })
+  }
+
+  const onChange = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }))
+
+  const finishSignIn = async (tokens) => {
+    localStorage.setItem('access_token', tokens.access_token)
+    if (tokens.refresh_token) localStorage.setItem('refresh_token', tokens.refresh_token)
+    const profile = await apiClient.post('/api/v1/auth/sync', {})
+    setUser(profile)
+    navigate('/app', { replace: true })
+  }
+
+  const submit = async (e) => {
+    e.preventDefault()
+    setError(null)
+    setNotice(null)
+    setBusy(true)
+    try {
+      if (mode === 'signup') {
+        const res = await apiClient.post('/api/v1/auth/signup', {
+          email: form.email.trim(),
+          password: form.password,
+          full_name: form.name.trim(),
+        })
+        if (res.needs_confirmation) {
+          setNotice('Check your inbox and confirm your email, then sign in.')
+          switchMode('signin')
+          return
+        }
+        await finishSignIn(res)
+      } else {
+        const res = await apiClient.post('/api/v1/auth/login', {
+          email: form.email.trim(),
+          password: form.password,
+        })
+        await finishSignIn(res)
+      }
+    } catch (err) {
+      setError(err.message || 'Something went wrong. Please try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const handleGoogleSignIn = async () => {
-    setIsRedirecting(true)
+    setBusy(true)
     setError(null)
     try {
       const { url } = await apiClient.get('/api/v1/auth/google')
       window.location.href = url
     } catch (err) {
-      setError(err.message || 'Could not initiate sign-in. Is the backend running?')
-      setIsRedirecting(false)
+      setError(err.message || 'Could not start sign-in. Is the backend running?')
+      setBusy(false)
     }
   }
 
@@ -34,26 +93,98 @@ export default function Login() {
 
   if (loading) return null
 
+  const copy = MODES[mode]
+
   return (
     <div className="login-root page-enter">
-      <div className="login-card">
+      <div className="login-bg" aria-hidden="true">
+        <span className="login-orb login-orb--1" />
+        <span className="login-orb login-orb--2" />
+        <span className="login-orb login-orb--3" />
+        <div className="login-rings">
+          <span />
+          <span />
+          <span />
+          <span />
+        </div>
+      </div>
+
+      <div className="login-topbar">
+        <Link to="/" className="login-home">
+          <BackIcon />
+          Back to Echo
+        </Link>
+        <ThemeToggle showLabel />
+      </div>
+
+      <main className="login-card">
         <div className="login-brand">
           <BrandIcon size={32} />
           <span className="login-brand-name">Echo</span>
         </div>
 
-        <h1 className="login-title">Welcome back</h1>
-        <p className="login-subtitle">Sign in to your account to continue</p>
+        <div className="login-tabs" role="tablist" aria-label="Sign in or create an account">
+          <button type="button" role="tab" aria-selected={mode === 'signin'} className={mode === 'signin' ? 'is-active' : ''} onClick={() => switchMode('signin')}>
+            Sign in
+          </button>
+          <button type="button" role="tab" aria-selected={mode === 'signup'} className={mode === 'signup' ? 'is-active' : ''} onClick={() => switchMode('signup')}>
+            Create account
+          </button>
+        </div>
 
-        {error && <div className="login-error">{error}</div>}
+        <h1 className="login-title">{copy.title}</h1>
+        <p className="login-subtitle">{copy.subtitle}</p>
 
-        <button
-          className="google-btn"
-          onClick={handleGoogleSignIn}
-          disabled={isRedirecting}
-        >
+        {notice && <div className="login-notice" role="status">{notice}</div>}
+        {error && <div className="login-error" role="alert">{error}</div>}
+
+        <form className="login-form" onSubmit={submit} noValidate>
+          {mode === 'signup' && (
+            <label className="login-field">
+              <span>Your name</span>
+              <input
+                type="text"
+                autoComplete="name"
+                placeholder="Alex Rivera"
+                value={form.name}
+                onChange={onChange('name')}
+                required
+              />
+            </label>
+          )}
+          <label className="login-field">
+            <span>Email</span>
+            <input
+              type="email"
+              autoComplete="email"
+              placeholder="you@example.com"
+              value={form.email}
+              onChange={onChange('email')}
+              required
+            />
+          </label>
+          <label className="login-field">
+            <span>Password</span>
+            <input
+              type="password"
+              autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+              placeholder={mode === 'signup' ? 'At least 8 characters' : 'Your password'}
+              minLength={8}
+              value={form.password}
+              onChange={onChange('password')}
+              required
+            />
+          </label>
+          <button className="login-submit" type="submit" disabled={busy}>
+            {busy ? 'One moment…' : copy.submit}
+          </button>
+        </form>
+
+        <div className="login-divider"><span>or</span></div>
+
+        <button className="google-btn" type="button" onClick={handleGoogleSignIn} disabled={busy}>
           <GoogleIcon />
-          <span>{isRedirecting ? 'Redirecting…' : 'Continue with Google'}</span>
+          <span>Continue with Google</span>
         </button>
 
         {import.meta.env.DEV && (
@@ -62,11 +193,27 @@ export default function Login() {
           </button>
         )}
 
-        <p className="login-terms">
-          By signing in, you agree to our Terms of Service and Privacy Policy.
+        <p className="login-switch">
+          {mode === 'signup' ? (
+            <>Already have an account? <button type="button" onClick={() => switchMode('signin')}>Sign in</button></>
+          ) : (
+            <>New to Echo? <button type="button" onClick={() => switchMode('signup')}>Create an account</button></>
+          )}
         </p>
-      </div>
+
+        <p className="login-terms">By continuing, you agree to our Terms of Service and Privacy Policy.</p>
+      </main>
+
+      <p className="login-foot">Echo always says it&rsquo;s an assistant when it calls.</p>
     </div>
+  )
+}
+
+function BackIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M19 12H5M12 19l-7-7 7-7" />
+    </svg>
   )
 }
 

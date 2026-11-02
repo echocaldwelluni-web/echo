@@ -3,6 +3,7 @@ queue calls, and place a test call via Recall AI.
 """
 import asyncio
 import logging
+import threading
 from datetime import datetime, timezone
 
 from app.core.config import settings
@@ -31,8 +32,60 @@ QUICK_LOOKUP_LIMIT = 3
 MANUAL_CALL_LIMIT = 20
 
 
-def get_agent_data(supabase, auth_user, session_id: str) -> AgentData:
-    """Derive the call context from this chat and list the scraped businesses."""
+# Background call-context refreshes in flight (strong refs so they finish).
+_context_threads: set[threading.Thread] = set()
+
+
+def _history_marker(history) -> int:
+    """How many real messages the context was derived from."""
+    return sum(1 for m in (history or []) if m.get("role") in ("user", "assistant") and (m.get("content") or "").strip())
+
+
+def refresh_call_context(supabase, session_id: str, client_id: str, history: list) -> None:
+    """Derive the call context for `history` and store it, unless something newer
+    or a user edit is already there. Safe to run on any thread."""
+    marker = _history_marker(history)
+    if marker == 0:
+        return
+    try:
+        text = assistant_service.derive_call_context(history)
+        if not text or text.startswith("("):
+            return
+        row = session_repository.get_session(supabase, session_id, client_id)
+        if not row:
+            return
+        scripts = row.get("scripts") or {}
+        if scripts.get("call_context_source") == "user":
+            return
+        if int(scripts.get("call_context_for") or 0) >= marker and scripts.get("call_context"):
+            return
+        scripts.update({
+            "call_context": text,
+            "call_context_source": "auto",
+            "call_context_for": marker,
+            "call_context_updated_at": _now(),
+        })
+        session_repository.update_session(supabase, session_id, client_id, {"scripts": scripts})
+    except Exception as exc:
+        logger.error("call context refresh failed for %s: %s", session_id, exc)
+
+
+def schedule_call_context_refresh(supabase, session_id: str, client_id: str, history: list) -> None:
+    """Kick off refresh_call_context on a daemon thread and return at once."""
+    snapshot = [dict(m) for m in (history or [])]
+    t = threading.Thread(
+        target=refresh_call_context, args=(supabase, session_id, client_id, snapshot), daemon=True
+    )
+    _context_threads.add(t)
+    t.start()
+    # Drop finished threads so the set doesn't grow forever.
+    for done in [x for x in _context_threads if not x.is_alive()]:
+        _context_threads.discard(done)
+
+
+def get_agent_data(supabase, auth_user, session_id: str, regenerate: bool = False) -> AgentData:
+    """List the businesses and return the call context, instantly when it was
+    prepared in the background during the chat."""
     row = _load_session(supabase, auth_user, session_id)
 
     results = (row.get("scraped_maps") or {}).get("results") or []
@@ -48,10 +101,34 @@ def get_agent_data(supabase, auth_user, session_id: str) -> AgentData:
         for biz in results
     ]
 
-    # Derive fresh from the current conversation — the user's situation/intent only,
-    # never specific business names or contacts (those are chosen on the right).
-    call_context = assistant_service.derive_call_context(row.get("chat_history"))
-    return AgentData(call_context=call_context, businesses=businesses)
+    history = row.get("chat_history") or []
+    marker = _history_marker(history)
+    scripts = row.get("scripts") or {}
+    stored = (scripts.get("call_context") or "").strip()
+    stored_for = int(scripts.get("call_context_for") or 0)
+    user_edited = scripts.get("call_context_source") == "user"
+
+    if stored and not regenerate:
+        if user_edited or stored_for >= marker:
+            return AgentData(call_context=stored, businesses=businesses, fresh=True)
+        # A step behind: hand back what we have now, catch up in the background.
+        schedule_call_context_refresh(supabase, session_id, row["client_id"], history)
+        return AgentData(call_context=stored, businesses=businesses, fresh=False)
+
+    # Nothing stored yet (or an explicit regenerate): derive now and remember it.
+    call_context = assistant_service.derive_call_context(history)
+    if call_context and not call_context.startswith("("):
+        scripts.update({
+            "call_context": call_context,
+            "call_context_source": "auto",
+            "call_context_for": marker,
+            "call_context_updated_at": _now(),
+        })
+        try:
+            session_repository.update_session(supabase, session_id, row["client_id"], {"scripts": scripts})
+        except Exception as exc:
+            logger.error("storing call context failed for %s: %s", session_id, exc)
+    return AgentData(call_context=call_context, businesses=businesses, fresh=True)
 
 
 async def initiate_agent(supabase, auth_user, session_id: str, payload: AgentInitiateRequest) -> AgentInitiateResponse:
@@ -63,8 +140,11 @@ async def initiate_agent(supabase, auth_user, session_id: str, payload: AgentIni
     client_id = row["client_id"]
     now = _now()
 
-    # Persist the (possibly edited) call context onto the session.
+    # Persist the (possibly edited) call context onto the session. An edit by
+    # the user is kept as-is from now on; background refreshes stop touching it.
     scripts = row.get("scripts") or {}
+    if payload.call_context.strip() != (scripts.get("call_context") or "").strip():
+        scripts["call_context_source"] = "user"
     scripts["call_context"] = payload.call_context
     scripts["updated_at"] = now
     await asyncio.to_thread(
@@ -77,10 +157,14 @@ async def initiate_agent(supabase, auth_user, session_id: str, payload: AgentIni
 
     async def place(biz) -> InitiatedCall:
         phone = _to_e164(biz.phone)
+        task = payload.call_context
+        note = (getattr(biz, "note", None) or "").strip()
+        if note:
+            task = f"{task}\n\nFor this call specifically: {note}"
         try:
             resp = await bland.send_call(
                 phone_number=phone,
-                task=payload.call_context,
+                task=task,
                 voice=settings.bland_voice,
                 max_duration=settings.bland_max_call_minutes,
                 metadata={"session_id": session_id, "business": biz.name or ""},
@@ -242,52 +326,22 @@ async def get_call_status(supabase, auth_user, session_id: str, call_id: str) ->
 
 
 async def resolve_quick_call(prompt: str, lat=None, lng=None) -> dict:
-    """Work out *who* to call from a free-form prompt — no call placed yet.
+    """Work out *who* to call from the prompt itself. No business lookup.
 
-    Either the prompt already contains a number, or it names a business we look
-    up on Google Maps via Apify (top match wins). Returns the number, the agent
-    instructions, and the business we found so the UI can show its work.
+    The AI reads the note for a phone number and the instructions. If no
+    number is in the note, the caller is told to add one.
     """
     parsed = assistant_service.parse_quick_call(prompt)
     phone = parsed.get("phone_number")
     context = (parsed.get("context") or prompt).strip()
 
-    if phone:
-        return {"phone_number": _to_e164(phone), "context": context, "business": None, "source": "prompt"}
-
-    business = parsed.get("business")
-    location = parsed.get("location")
-    if not business:
+    if not phone:
         raise ValueError(
-            "Tell me who to call — a phone number, or a business and where it is "
-            "(e.g. “the top-rated dentist in Austin”)."
-        )
-    if not location and (lat is None or lng is None):
-        raise ValueError(
-            f"Where should I look for “{business}”? Add a city or allow location access."
+            "Add the phone number to call, for example “Call +1 201 555 0100 and ask whether "
+            "they have appointments this week.”"
         )
 
-    try:
-        results = await ScrapeService().run_search_scrape(
-            keyword=business, location=location, lat=lat, lng=lng, limit=QUICK_LOOKUP_LIMIT
-        )
-    except ValueError:
-        raise
-    except Exception as exc:
-        logger.error("quick call lookup failed for %r: %s", business, exc)
-        raise RuntimeError(f"Couldn't look up that business: {exc}")
-
-    match = next((r for r in results if r.get("phone")), None)
-    if not match:
-        where = f" in {location}" if location else " near you"
-        raise ValueError(f"Couldn't find a listed phone number for “{business}”{where}.")
-
-    return {
-        "phone_number": _to_e164(match["phone"]),
-        "context": context,
-        "business": match,
-        "source": "apify",
-    }
+    return {"phone_number": _to_e164(phone), "context": context, "business": None, "source": "prompt"}
 
 
 async def place_quick_call(

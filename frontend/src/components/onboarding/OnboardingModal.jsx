@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { apiClient } from '../../api/client'
+import { useAuth } from '../../context/AuthContext'
 import { ONBOARDING_FIELDS, EMPTY_FORM, validateForm } from './fields'
 
 export default function OnboardingModal({ profile, onComplete }) {
@@ -7,6 +8,7 @@ export default function OnboardingModal({ profile, onComplete }) {
   const [errors, setErrors] = useState({})
   const [submitError, setSubmitError] = useState(null)
   const [submitting, setSubmitting] = useState(false)
+  const { logout } = useAuth()
 
   const handleChange = (name) => (e) => {
     setValues((prev) => ({ ...prev, [name]: e.target.value }))
@@ -101,6 +103,9 @@ export default function OnboardingModal({ profile, onComplete }) {
           <p className="onb-footnote">
             Your information is private and securely stored.
           </p>
+          <button type="button" className="onb-signout" onClick={logout}>
+            Not now, sign me out
+          </button>
         </form>
       </div>
     </div>

@@ -4,6 +4,7 @@ A "session" is one chat: `session_name` is its title and `chat_history` (JSONB)
 holds the messages. All access is scoped to the authenticated user's client.
 """
 import asyncio
+import time
 from datetime import datetime, timezone
 from typing import AsyncIterator, List, Optional
 
@@ -21,6 +22,12 @@ _TITLE_MAX_LEN = 60
 
 # Max questions (user messages) allowed per chat.
 MAX_USER_MESSAGES = 10
+
+# The first reply of a chat waits up to this long for the website crawl, so the
+# analysis can use what the websites say. After that it answers with whatever
+# has finished and says the rest is still being read.
+FIRST_REPLY_CRAWL_WAIT_S = 30
+_CRAWL_POLL_S = 1
 LIMIT_MESSAGE = (
     "⚠️ You've reached the 10-question limit for this chat. "
     "Please start a new chat to continue."
@@ -101,6 +108,9 @@ def send_message(supabase, auth_user, session_id: str, content: str) -> SendMess
     if not updated:
         raise RuntimeError("Failed to save message")
 
+    # Prepare the call context now so Agent mode opens without waiting.
+    _schedule_context_refresh(supabase, session_id, client_id, history)
+
     return SendMessageResponse(
         message=ChatMessage(**assistant_msg),
         session=_to_summary(updated),
@@ -135,6 +145,14 @@ async def stream_message(supabase, auth_user, session_id: str, content: str) -> 
         fields["session_name"] = _derive_title(content)
     await asyncio.to_thread(session_repository.update_session, supabase, session_id, client_id, fields)
 
+    # First message: let the website crawl catch up so the analysis includes it.
+    if was_empty:
+        async for status in _await_crawl(supabase, session_id, client_id, row):
+            if isinstance(status, dict) and status.get("_row"):
+                row = status["_row"]
+            else:
+                yield status
+
     # Stream Claude's reply, accumulating the full text for persistence.
     chunks: List[str] = []
     async for piece in assistant_service.stream_reply(
@@ -150,10 +168,48 @@ async def stream_message(supabase, auth_user, session_id: str, content: str) -> 
         session_repository.update_session, supabase, session_id, client_id,
         {"chat_history": history, "updated_at": _now()},
     )
+    # Prepare the call context now so Agent mode opens without waiting.
+    _schedule_context_refresh(supabase, session_id, client_id, history)
     yield {"type": "done", "session": _to_summary(updated or row).model_dump(mode="json")}
 
 
 # ── internals ──────────────────────────────────────────────────────────
+
+def _schedule_context_refresh(supabase, session_id: str, client_id: str, history: list) -> None:
+    # Imported here to avoid a circular import (agent_service imports this module's peers).
+    from app.services import agent_service
+
+    try:
+        agent_service.schedule_call_context_refresh(supabase, session_id, client_id, history)
+    except Exception as exc:  # never let background prep break a reply
+        import logging
+        logging.getLogger(__name__).error("context refresh scheduling failed: %s", exc)
+
+
+async def _await_crawl(supabase, session_id: str, client_id: str, row: dict):
+    """Yield {type:'status'} events while the crawl runs, then {_row: latest}."""
+    deadline = time.monotonic() + FIRST_REPLY_CRAWL_WAIT_S
+    results = (row.get("scraped_maps") or {}).get("results") or []
+    found = len(results)
+    last_text = None
+    while True:
+        ws = row.get("website_summaries") or {}
+        running = ws.get("status") == "running" and ws.get("total")
+        if not running or time.monotonic() > deadline:
+            break
+        text = (
+            f"Found {found} {'place' if found == 1 else 'places'}. "
+            f"Reading their websites… {ws.get('completed', 0)} of {ws['total']} done."
+        )
+        if text != last_text:
+            last_text = text
+            yield {"type": "status", "text": text}
+        await asyncio.sleep(_CRAWL_POLL_S)
+        fresh = await asyncio.to_thread(session_repository.get_session, supabase, session_id, client_id)
+        if fresh:
+            row = fresh
+    yield {"_row": row}
+
 
 def _client_id(supabase, auth_user) -> str:
     email = getattr(auth_user, "email", None)
