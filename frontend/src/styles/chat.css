@@ -828,6 +828,47 @@
 .composer-send:hover:not(:disabled) { background: var(--color-primary-hover); transform: translateY(-1px); }
 .composer-send:disabled { opacity: 0.3; cursor: not-allowed; }
 
+.composer-mic {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-text-faint);
+  cursor: pointer;
+  transition: background 0.18s, color 0.18s;
+}
+
+.composer-mic:hover:not(:disabled) {
+  background: rgba(26, 29, 35, 0.06);
+  color: var(--color-text);
+}
+
+.composer-mic:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.composer-mic.listening {
+  background: #e5484d;
+  color: #fff;
+  animation: mic-pulse 1.4s ease-out infinite;
+}
+
+@keyframes mic-pulse {
+  0%   { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0.45); }
+  70%  { box-shadow: 0 0 0 10px rgba(229, 72, 77, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0); }
+}
+
+.composer-hint.error {
+  color: #e5484d;
+}
+
 .composer-hint {
   max-width: 800px;
   margin: 8px auto 0;
