@@ -31,6 +31,8 @@ class AgentData(BaseModel):
 class AgentInitiateBusiness(BaseModel):
     name: Optional[str] = None
     phone: str
+    # Anything specific to this contact (e.g. "ask for Maria", "mention order #42").
+    note: Optional[str] = Field(default=None, max_length=600)
 
 
 class AgentInitiateRequest(BaseModel):

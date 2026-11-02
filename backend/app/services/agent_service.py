@@ -157,10 +157,14 @@ async def initiate_agent(supabase, auth_user, session_id: str, payload: AgentIni
 
     async def place(biz) -> InitiatedCall:
         phone = _to_e164(biz.phone)
+        task = payload.call_context
+        note = (getattr(biz, "note", None) or "").strip()
+        if note:
+            task = f"{task}\n\nFor this call specifically: {note}"
         try:
             resp = await bland.send_call(
                 phone_number=phone,
-                task=payload.call_context,
+                task=task,
                 voice=settings.bland_voice,
                 max_duration=settings.bland_max_call_minutes,
                 metadata={"session_id": session_id, "business": biz.name or ""},
@@ -322,52 +326,22 @@ async def get_call_status(supabase, auth_user, session_id: str, call_id: str) ->
 
 
 async def resolve_quick_call(prompt: str, lat=None, lng=None) -> dict:
-    """Work out *who* to call from a free-form prompt — no call placed yet.
+    """Work out *who* to call from the prompt itself. No business lookup.
 
-    Either the prompt already contains a number, or it names a business we look
-    up on Google Maps via Apify (top match wins). Returns the number, the agent
-    instructions, and the business we found so the UI can show its work.
+    The AI reads the note for a phone number and the instructions. If no
+    number is in the note, the caller is told to add one.
     """
     parsed = assistant_service.parse_quick_call(prompt)
     phone = parsed.get("phone_number")
     context = (parsed.get("context") or prompt).strip()
 
-    if phone:
-        return {"phone_number": _to_e164(phone), "context": context, "business": None, "source": "prompt"}
-
-    business = parsed.get("business")
-    location = parsed.get("location")
-    if not business:
+    if not phone:
         raise ValueError(
-            "Tell me who to call — a phone number, or a business and where it is "
-            "(e.g. “the top-rated dentist in Austin”)."
-        )
-    if not location and (lat is None or lng is None):
-        raise ValueError(
-            f"Where should I look for “{business}”? Add a city or allow location access."
+            "Add the phone number to call, for example “Call +1 201 555 0100 and ask whether "
+            "they have appointments this week.”"
         )
 
-    try:
-        results = await ScrapeService().run_search_scrape(
-            keyword=business, location=location, lat=lat, lng=lng, limit=QUICK_LOOKUP_LIMIT
-        )
-    except ValueError:
-        raise
-    except Exception as exc:
-        logger.error("quick call lookup failed for %r: %s", business, exc)
-        raise RuntimeError(f"Couldn't look up that business: {exc}")
-
-    match = next((r for r in results if r.get("phone")), None)
-    if not match:
-        where = f" in {location}" if location else " near you"
-        raise ValueError(f"Couldn't find a listed phone number for “{business}”{where}.")
-
-    return {
-        "phone_number": _to_e164(match["phone"]),
-        "context": context,
-        "business": match,
-        "source": "apify",
-    }
+    return {"phone_number": _to_e164(phone), "context": context, "business": None, "source": "prompt"}
 
 
 async def place_quick_call(

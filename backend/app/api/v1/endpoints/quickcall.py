@@ -28,6 +28,21 @@ class QuickCallRequest(QuickCallResolveRequest):
     business: Optional[dict] = None
 
 
+class QuickCallPlanRequest(BaseModel):
+    prompt: str = Field(..., min_length=1, max_length=2000)
+
+
+@router.post("/plan")
+async def plan_quick_call(body: QuickCallPlanRequest, _user=Depends(get_current_user)):
+    """Turn a rough request into a full call plan the user can edit before calling."""
+    import asyncio
+
+    from app.services import assistant_service
+
+    context = await asyncio.to_thread(assistant_service.plan_quick_call, body.prompt)
+    return {"context": context}
+
+
 @router.post("/resolve")
 async def resolve_quick_call(body: QuickCallResolveRequest, _user=Depends(get_current_user)):
     """Work out who to call — from a number in the prompt, or an Apify lookup."""

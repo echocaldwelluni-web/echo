@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { quickCallApi } from '../../api/quickcall'
-import { getGeolocation } from '../../api/search'
 import { useQuickCallStatus } from './useQuickCallStatus'
+import { Transcript } from './CallStatusModal'
 
 const DONE = ['completed', 'failed', 'no-answer', 'busy', 'error']
 const ERR = ['failed', 'no-answer', 'busy', 'error']
@@ -13,9 +13,9 @@ const STATUS_LABELS = {
 }
 
 const EXAMPLES = [
-  'Call the highest-rated emergency plumber in Brooklyn and ask what they charge for a burst pipe tonight.',
-  "Call Joe's Pizza in Manhattan and ask if they cater for 30 people next Friday.",
   'Call +1 415 555 1234 and ask whether they have appointments this week.',
+  "Call Joe's Pizza at (212) 555 0199 and ask if they cater for 30 people next Friday.",
+  'Call 201 555 0100, cancel my gym membership, they always push back.',
 ]
 
 /**
@@ -25,6 +25,11 @@ const EXAMPLES = [
  */
 export default function QuickCallModal({ onClose }) {
   const [prompt, setPrompt] = useState('')
+  // When Echo writes the plan, the box shows the plan and `source` keeps the
+  // rough note, which is what we still use to work out who to call.
+  const [source, setSource] = useState('')
+  const [planned, setPlanned] = useState(false)
+  const [planning, setPlanning] = useState(false)
   const [phase, setPhase] = useState('compose') // compose | working | live
   const [step, setStep] = useState(null)        // reading | searching | dialing
   const [target, setTarget] = useState(null)    // resolved { phone_number, business, context }
@@ -40,23 +45,24 @@ export default function QuickCallModal({ onClose }) {
     setStep('reading')
 
     try {
-      const coords = await getGeolocation() // best-effort; only used if no place is named
-      setStep('searching')
-      const resolved = await quickCallApi.resolve(text, coords)
+      const who = (planned && source.trim()) ? source.trim() : text
+      const resolved = await quickCallApi.resolve(who)
       setTarget(resolved)
 
       setStep('dialing')
+      // The box holds the plan (or the raw request); that is what Echo follows.
+      const context = planned ? text : resolved.context
       const placed = await quickCallApi.place({
-        prompt: text,
+        prompt: who,
         phone_number: resolved.phone_number,
-        context: resolved.context,
+        context,
         business: resolved.business,
       })
       setCall({
         callId: placed.call_id,
         phone: placed.phone_number,
         business: resolved.business,
-        context: resolved.context,
+        context,
       })
       setPhase('live')
     } catch (err) {
@@ -64,6 +70,31 @@ export default function QuickCallModal({ onClose }) {
       setPhase('compose')
       setStep(null)
     }
+  }
+
+  const plan = async () => {
+    const text = prompt.trim()
+    if (!text || planning) return
+    setPlanning(true)
+    setError(null)
+    try {
+      const res = await quickCallApi.plan(text)
+      if (res?.context && res.context.trim() && res.context.trim() !== text) {
+        if (!planned) setSource(text)
+        setPrompt(res.context.trim())
+        setPlanned(true)
+      }
+    } catch (err) {
+      setError(err.message || 'Could not write the plan.')
+    } finally {
+      setPlanning(false)
+    }
+  }
+
+  const startOver = () => {
+    setPrompt(source)
+    setSource('')
+    setPlanned(false)
   }
 
   if (phase === 'live' && call) return <LiveView call={call} onClose={onClose} />
@@ -75,7 +106,7 @@ export default function QuickCallModal({ onClose }) {
           <span className="qc-icon" aria-hidden="true">📞</span>
           <div className="qc-head-text">
             <h2 className="qc-title">Quick call</h2>
-            <p className="qc-sub">Describe the call — we find the business and dial it for you.</p>
+            <p className="qc-sub">Give the number and what to say. Echo dials it and reports back.</p>
           </div>
           <button className="qc-close" onClick={onClose} aria-label="Close">✕</button>
         </header>
@@ -88,6 +119,10 @@ export default function QuickCallModal({ onClose }) {
               setPrompt={setPrompt}
               error={error}
               onSubmit={run}
+              onPlan={plan}
+              planning={planning}
+              planned={planned}
+              onStartOver={startOver}
             />
           )}
 
@@ -111,7 +146,7 @@ export default function QuickCallModal({ onClose }) {
   )
 }
 
-function ComposeBody({ prompt, setPrompt, error, onSubmit }) {
+function ComposeBody({ prompt, setPrompt, error, onSubmit, onPlan, planning, planned, onStartOver }) {
   const ref = useRef(null)
   useEffect(() => { ref.current?.focus() }, [])
 
@@ -124,17 +159,43 @@ function ComposeBody({ prompt, setPrompt, error, onSubmit }) {
 
   return (
     <div className="qc-body">
-      <label className="qc-label" htmlFor="qc-prompt">What should we do on this call?</label>
+      <label className="qc-label" htmlFor="qc-prompt">
+        {planned ? 'Echo\u2019s call plan' : 'What should we do on this call?'}
+      </label>
       <textarea
         id="qc-prompt"
         ref={ref}
-        className="qc-textarea"
-        placeholder={"Call the best-rated dentist in Austin and ask for their earliest opening for a cleaning, plus what it costs without insurance."}
+        className={`qc-textarea ${planned ? 'qc-textarea--plan' : ''}`}
+        placeholder={"Include the number. e.g. \"call 512 555 0142, dentist, cleaning soon, no insurance, what does it cost\""}
         value={prompt}
         onChange={(e) => setPrompt(e.target.value)}
         onKeyDown={onKeyDown}
-        rows={7}
+        rows={planned ? 14 : 6}
+        disabled={planning}
       />
+
+      <div className="qc-plan-row">
+        {planned ? (
+          <>
+            <span className="qc-plan-note">
+              Echo expanded your note into a plan: the goal, what to say, what to ask, fallbacks, and what it may decide for you. Edit anything, then place the call.
+            </span>
+            <div className="qc-plan-actions">
+              <button type="button" className="qc-plan-btn qc-plan-btn--ghost" onClick={onStartOver}>Start over</button>
+              <button type="button" className="qc-plan-btn" onClick={onPlan} disabled={planning}>{planning ? 'Rewriting…' : 'Rewrite'}</button>
+            </div>
+          </>
+        ) : (
+          <>
+            <span className="qc-plan-note">
+              Write a rough note and let Echo plan the call: it works out the real goal, what to ask and in what order, and what to do if the answer is no.
+            </span>
+            <button type="button" className="qc-plan-btn" onClick={onPlan} disabled={planning || !prompt.trim()}>
+              {planning ? <><span className="qc-plan-spinner" /> Planning…</> : 'Let Echo plan the call'}
+            </button>
+          </>
+        )}
+      </div>
 
       <div className="qc-examples">
         <span className="qc-examples-label">Try</span>
@@ -150,8 +211,8 @@ function ComposeBody({ prompt, setPrompt, error, onSubmit }) {
       <div className="qc-note">
         <span aria-hidden="true">✦</span>
         <p>
-          Give a phone number, or just name a business and where it is — we look it up on
-          Google Maps, then the agent calls and reports back with exactly what you asked for.
+          Quick call dials a number you give it. To have Echo find a business first, start a
+          chat instead and it will look the places up for you.
         </p>
       </div>
     </div>
@@ -159,8 +220,7 @@ function ComposeBody({ prompt, setPrompt, error, onSubmit }) {
 }
 
 const STEPS = [
-  { key: 'reading', label: 'Reading your request', done: 'Understood what to ask' },
-  { key: 'searching', label: 'Finding the business on Google Maps', done: 'Found the business' },
+  { key: 'reading', label: 'Reading your note for the number and what to ask', done: 'Got the number and the ask' },
   { key: 'dialing', label: 'Placing the call', done: 'Call placed' },
 ]
 
@@ -229,6 +289,7 @@ function LiveView({ call, onClose }) {
   }, [transcript.length])
 
   const name = call.business?.title
+  const endRef = useRef(null)
 
   return (
     <div className="qc-overlay" role="dialog" aria-modal="true">
@@ -238,8 +299,10 @@ function LiveView({ call, onClose }) {
           <div className="qc-head-text">
             <h2 className="qc-title">{name || 'Quick call'}</h2>
             <p className="qc-sub">
-              {call.phone}
-              {call.business?.address ? ` · ${call.business.address}` : ''}
+              <a className="qc-number" href={`tel:${call.phone}`} title="Copy or dial this number">
+                {completed ? 'Called' : 'Calling'} {call.phone}
+              </a>
+              {call.business?.address ? <span className="qc-sub-addr"> · {call.business.address}</span> : null}
             </p>
           </div>
           <span className={`qc-badge ${completed ? (isError ? 'err' : 'done') : 'live'}`}>
@@ -262,23 +325,15 @@ function LiveView({ call, onClose }) {
               <p>Connecting{name ? ` to ${name}` : ''}… the conversation appears here live.</p>
             </div>
           ) : (
-            <div className="callstat-transcript">
-              {transcript.map((line, i) => (
-                <div key={i} className={`callstat-line callstat-line--${line.role}`}>
-                  <span className="callstat-line-role">{line.role === 'user' ? 'Them' : 'Agent'}</span>
-                  <div className="callstat-bubble">{line.text}</div>
-                </div>
-              ))}
-              {!completed && <div className="callstat-typing">●●●</div>}
-            </div>
+            <Transcript lines={transcript} live={!completed} endRef={endRef} />
           )}
         </div>
 
         <footer className="qc-footer">
           <span className="qc-kbd-hint">
             {data?.duration_seconds != null
-              ? `Duration ${formatDuration(data.duration_seconds)}`
-              : completed ? '' : 'Live'}
+              ? `${call.phone} · ${formatDuration(data.duration_seconds)}`
+              : completed ? call.phone : `Live · ${call.phone}`}
           </span>
           <div className="qc-actions">
             <button className="qc-btn-primary" onClick={onClose}>{completed ? 'Done' : 'Close'}</button>

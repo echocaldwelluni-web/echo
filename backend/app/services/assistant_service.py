@@ -188,14 +188,16 @@ def parse_quick_call(prompt: str) -> dict:
             model=settings.anthropic_fast_model,
             max_tokens=400,
             system=(
-                "You prepare one outbound phone call from the user's request. Respond with ONLY "
+                "You prepare one outbound phone call from the user's note. Respond with ONLY "
                 'JSON: {"phone_number": "+1...", "business": "...", "location": "...", "context": "..."}.\n'
-                "- phone_number: E.164 if the user gave a number, else null.\n"
-                "- business: what to search on Google Maps when no number was given "
-                '(e.g. "Joe\'s Pizza" or "emergency plumber"), else null.\n'
-                "- location: the city/area/address mentioned, else null.\n"
+                "- phone_number: the number to dial, found anywhere in the note, written in E.164 "
+                "(assume +1 for a bare 10-digit US number). null only if there is truly no number.\n"
+                "- business: the name of who is being called if the note says it, else null. "
+                "It is never used to search; it only labels the call.\n"
+                "- location: the city/area mentioned, else null.\n"
                 "- context: direct instructions for the phone agent — what to say, what to ask, "
-                "and exactly what information to come back with. Write it in second person.\n"
+                "and exactly what information to come back with. Second person. Do not repeat "
+                "the phone number inside the context.\n"
                 "JSON only, no prose."
             ),
             messages=[{"role": "user", "content": prompt}],
@@ -218,6 +220,79 @@ def parse_quick_call(prompt: str) -> dict:
     except Exception as exc:
         logger.error("parse_quick_call failed: %s", exc)
         return fallback
+
+
+_CALL_PLAN_INSTRUCTIONS = (
+    "You turn a rough request into a call plan for Echo, a voice assistant that phones a "
+    "person on a customer's behalf. The customer gave you a sketch. Your job is to think past "
+    "it: work out what they actually want to be true when the call ends, and plan a short "
+    "conversation that gets there with a real, busy human on the other end.\n\n"
+    "How to think:\n"
+    "- Underlying goal. Plan for the outcome that would make the customer say 'done', not the "
+    "literal words. Checking stock also means hours, holding the item, price. Booking also "
+    "means earliest options, what to bring, cancellation terms, a confirmation. A complaint "
+    "also means what resolution would satisfy them and who can grant it.\n"
+    "- The other person is mid-shift, distracted, and wary of unknown callers. Earn twenty "
+    "seconds: state who you are and why in the first sentence, be warm and specific, use their "
+    "name if you get it, thank them once and mean it.\n"
+    "- Make yes easy. One ask at a time. Offer a choice of two rather than an open question. "
+    "When asking for something unusual, give the reason first, then the ask.\n"
+    "- Expect no. Every ask gets a graceful fallback: next best time, a waitlist, an "
+    "alternative, who else could help, a time to call back. Never argue; ask what would make "
+    "it possible.\n"
+    "- Collect what the customer will wish they had asked: price and what it includes, hours, "
+    "a confirmation number or the name of who you spoke to, next steps, anything to bring.\n"
+    "- Decide for them where it is safe (a sensible time window, a price clearly in line with "
+    "what they described) and leave open what is not ('I'll check and call back').\n"
+    "- Honesty and discretion. Echo says it is an assistant calling on behalf of a customer, "
+    "never pretends to be them, and shares only the detail the task needs.\n"
+    "- Use every hint in the note. If the customer says the other side pushes back, upsells, "
+    "stalls, or transfers, plan for it by name under 'If they push back': acknowledge once, "
+    "decline once without a second reason, restate the request in the same words, and ask "
+    "for the concrete next step or the person who can do it. Know the customer's leverage "
+    "(notice periods, written confirmation, the right to a reference number) and use it "
+    "calmly. Never get drawn into debate.\n\n"
+    "Output: plain text, second person addressed to Echo, no markdown, only the labels below, "
+    "hard limit 230 words (cut Share and Close first if long). Write nothing before or after.\n"
+    "Goal: one sentence.\n"
+    "Open: the exact first sentence Echo says.\n"
+    "Share: the two or three facts the business needs, nothing more.\n"
+    "Ask, in order: numbered questions, each followed by its fallback in parentheses.\n"
+    "If they push back: the one or two moves above, written as lines Echo can say. Omit this "
+    "label only when nothing in the note suggests resistance.\n"
+    "Decide: what Echo may accept on the spot, and what it must leave open.\n"
+    "Close: read back what was agreed, get a name or confirmation, thank them.\n"
+    "If voicemail: a twenty-second message with the purpose and a callback."
+)
+
+
+def plan_quick_call(rough: str) -> str:
+    """Expand a rough request into a full call plan (see _CALL_PLAN_INSTRUCTIONS)."""
+    rough = (rough or "").strip()
+    if not rough:
+        return ""
+    if not settings.anthropic_api_key:
+        return rough
+    try:
+        from datetime import date
+
+        from anthropic import Anthropic
+
+        client = Anthropic(api_key=settings.anthropic_api_key)
+        response = client.messages.create(
+            model=settings.anthropic_model,
+            max_tokens=700,
+            system=_CALL_PLAN_INSTRUCTIONS,
+            messages=[{
+                "role": "user",
+                "content": f"Today is {date.today():%A, %B %d, %Y}.\n\nRough request from the customer:\n{rough}",
+            }],
+        )
+        text = "".join(b.text for b in response.content if b.type == "text").strip()
+        return _clean_call_brief(text) or rough
+    except Exception as exc:
+        logger.error("plan_quick_call failed: %s", exc)
+        return rough
 
 
 def summarize_website(business_name: str, url: str, content: str) -> str:
@@ -306,8 +381,8 @@ def _clean_call_brief(text: str) -> str:
     if m:
         t = t[m.end():]
     # Otherwise, if it chatted first, start at the first instruction to the assistant.
-    elif not re.match(r"^(open|start|begin|introduce|say|call|tell)\b", t, flags=re.IGNORECASE):
-        m = re.search(r"(?m)^(open|start|begin|introduce)\b", t, flags=re.IGNORECASE)
+    elif not re.match(r"^(goal|open|start|begin|introduce|say|call|tell)\b", t, flags=re.IGNORECASE):
+        m = re.search(r"(?m)^(goal|open|start|begin|introduce)\b", t, flags=re.IGNORECASE)
         if m:
             t = t[m.start():]
     # Strip separators and markdown headings/emphasis wrappers.

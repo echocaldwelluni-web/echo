@@ -3,7 +3,7 @@ import { useChat } from '../../context/ChatContext'
 import { sessionsApi } from '../../api/sessions'
 import MessageList from './MessageList'
 import ChatComposer from './ChatComposer'
-import EmptyState from './EmptyState'
+import NewChatHome from './NewChatHome'
 import ContextPanel from './ContextPanel'
 import AgentModeButton from './AgentModeButton'
 import AgentGate from '../agent/AgentGate'
@@ -49,8 +49,14 @@ export default function ChatWindow() {
     <main className="chat-window">
       <header className="chat-window-header">
         <div className="chat-window-heading">
-          <h1 className="chat-window-title">{activeSession?.session_name || 'New chat'}</h1>
-          {activeMeta?.intent && <p className="chat-window-sub">{activeMeta.intent}</p>}
+          {showEmpty ? (
+            <p className="chat-window-tagline">No calls. No waiting. No chasing people down.</p>
+          ) : (
+            <>
+              <h1 className="chat-window-title">{activeSession?.session_name || 'New chat'}</h1>
+              {activeMeta?.intent && <p className="chat-window-sub">{activeMeta.intent}</p>}
+            </>
+          )}
         </div>
         <div className="chat-header-actions">
           {activeId && pastCalls.length > 0 && (
@@ -63,7 +69,7 @@ export default function ChatWindow() {
               Details
             </button>
           )}
-          <AgentModeButton onClick={() => setAgentOpen(true)} disabled={!activeId} />
+          {!showEmpty && <AgentModeButton onClick={() => setAgentOpen(true)} disabled={!activeId} />}
         </div>
       </header>
 
@@ -80,8 +86,14 @@ export default function ChatWindow() {
               </div>
             </div>
           )}
-          {showEmpty ? <EmptyState /> : <MessageList />}
-          <ChatComposer />
+          {showEmpty ? (
+            <NewChatHome />
+          ) : (
+            <>
+              <MessageList />
+              <ChatComposer />
+            </>
+          )}
         </section>
 
         {hasDetails && panelOpen && (

@@ -14,6 +14,11 @@ export default function AgentModal({ sessionId, onClose }) {
   const [businesses, setBusinesses] = useState([])
   const [selected, setSelected] = useState(() => new Set())
   const [regenerating, setRegenerating] = useState(false)
+  // Numbers the user adds by hand, alongside the businesses Echo found.
+  const [manual, setManual] = useState([])
+  const [manualSelected, setManualSelected] = useState(() => new Set())
+  const [draft, setDraft] = useState({ name: '', phone: '', note: '' })
+  const [draftError, setDraftError] = useState(null)
 
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState(null)
@@ -99,6 +104,35 @@ export default function AgentModal({ sessionId, onClose }) {
     [businesses, mode],
   )
   const allSelected = callableIndices.length > 0 && callableIndices.every((i) => selected.has(i))
+  const totalSelected = selected.size + manualSelected.size
+
+  const addManual = (e) => {
+    e?.preventDefault()
+    const phone = draft.phone.replace(/[^\d+]/g, '')
+    if (phone.replace(/\D/g, '').length < 7) {
+      setDraftError('Enter a phone number with at least 7 digits.')
+      return
+    }
+    const tail = (v) => String(v || '').replace(/\D/g, '').slice(-10)
+    if (manual.some((m) => tail(m.phone) === tail(phone)) || businesses.some((b) => tail(b.phone) === tail(phone))) {
+      setDraftError('That number is already in the list.')
+      return
+    }
+    const entry = { id: `m-${Date.now()}`, name: draft.name.trim() || phone, phone, note: draft.note.trim() }
+    setManual((prev) => [...prev, entry])
+    setManualSelected((prev) => new Set(prev).add(entry.id))
+    setDraft({ name: '', phone: '', note: '' })
+    setDraftError(null)
+  }
+
+  const removeManual = (id) => {
+    setManual((prev) => prev.filter((m) => m.id !== id))
+    setManualSelected((prev) => { const next = new Set(prev); next.delete(id); return next })
+  }
+
+  const toggleManual = (id) => {
+    setManualSelected((prev) => { const next = new Set(prev); next.has(id) ? next.delete(id) : next.add(id); return next })
+  }
 
   const toggleOne = (i) => {
     setSelected((prev) => {
@@ -116,10 +150,10 @@ export default function AgentModal({ sessionId, onClose }) {
     setSubmitError(null)
     setSubmitting(true)
     try {
-      const chosen = [...selected].map((i) => ({
-        name: businesses[i]?.name,
-        phone: businesses[i]?.phone,
-      }))
+      const chosen = [
+        ...[...selected].map((i) => ({ name: businesses[i]?.name, phone: businesses[i]?.phone })),
+        ...manual.filter((m) => manualSelected.has(m.id)).map((m) => ({ name: m.name, phone: m.phone, note: m.note || undefined })),
+      ]
       const res = await sessionsApi.initiateAgent(sessionId, {
         call_context: buildContext(),
         businesses: chosen,
@@ -188,7 +222,7 @@ export default function AgentModal({ sessionId, onClose }) {
         ) : loadError ? (
           <div className="agent-error-box">{loadError}</div>
         ) : result ? (
-          <SuccessView result={result} count={selected.size} onClose={onClose} />
+          <SuccessView result={result} count={totalSelected} onClose={onClose} />
         ) : (
           <div className="agent-modal-body">
             {/* Left: call context (AI-derived from the chat) */}
@@ -232,7 +266,7 @@ export default function AgentModal({ sessionId, onClose }) {
             {/* Right: business selection */}
             <section className="agent-targets">
               <div className="agent-targets-head">
-                <span className="agent-section-label">Who to call <span className="agent-count">{selected.size} of {callableIndices.length}</span></span>
+                <span className="agent-section-label">Who to call <span className="agent-count">{totalSelected} of {callableIndices.length + manual.length}</span></span>
                 <button type="button" className="agent-selectall" onClick={toggleAll}>
                   {allSelected ? 'Clear all' : 'Select all'}
                 </button>
@@ -261,7 +295,60 @@ export default function AgentModal({ sessionId, onClose }) {
                     {recommended.has(i) && <span className="agent-item-badge">Echo's pick</span>}
                   </label>
                 ))}
+
+                {manual.map((m) => (
+                  <label key={m.id} className={`agent-item ${manualSelected.has(m.id) ? 'is-selected' : ''}`}>
+                    <input type="checkbox" checked={manualSelected.has(m.id)} onChange={() => toggleManual(m.id)} />
+                    <span className="agent-check" aria-hidden="true" />
+                    <div className="agent-item-info">
+                      <span className="agent-item-name">{m.name}</span>
+                      <span className="agent-item-meta">
+                        {m.phone}
+                        {m.note ? <> <span className="agent-item-dot">·</span> {m.note}</> : null}
+                      </span>
+                    </div>
+                    <span className="agent-item-badge agent-item-badge--manual">Added</span>
+                    <button type="button" className="agent-item-remove" onClick={(e) => { e.preventDefault(); removeManual(m.id) }} aria-label={`Remove ${m.name}`}>✕</button>
+                  </label>
+                ))}
               </div>
+
+              <form className="agent-add" onSubmit={addManual}>
+                <div className="agent-add-head">
+                  <span className="agent-add-title">Add a number</span>
+                  <span className="agent-add-hint">Anyone else Echo should call with the same brief.</span>
+                </div>
+                <div className="agent-add-row">
+                  <input
+                    className="agent-add-input"
+                    placeholder="Name (optional)"
+                    value={draft.name}
+                    onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+                    aria-label="Name"
+                  />
+                  <input
+                    className="agent-add-input agent-add-input--phone"
+                    placeholder="+1 201 555 0100"
+                    inputMode="tel"
+                    autoComplete="tel"
+                    value={draft.phone}
+                    onChange={(e) => { setDraft((d) => ({ ...d, phone: e.target.value })); setDraftError(null) }}
+                    aria-label="Phone number"
+                    required
+                  />
+                </div>
+                <input
+                  className="agent-add-input"
+                  placeholder="Anything specific for this call, e.g. ask for Maria (optional)"
+                  value={draft.note}
+                  onChange={(e) => setDraft((d) => ({ ...d, note: e.target.value }))}
+                  aria-label="Note for this call"
+                />
+                <div className="agent-add-foot">
+                  {draftError ? <span className="agent-add-error">{draftError}</span> : <span />}
+                  <button type="submit" className="agent-add-btn" disabled={!draft.phone.trim()}>Add to the list</button>
+                </div>
+              </form>
             </section>
           </div>
         )}
@@ -270,15 +357,15 @@ export default function AgentModal({ sessionId, onClose }) {
           <footer className="agent-modal-footer">
             {submitError && <span className="agent-footer-error">{submitError}</span>}
             <span className="agent-selected-count">
-              {selected.size === 0 ? 'Pick at least one place' : `Echo will call ${selected.size} ${selected.size === 1 ? 'place' : 'places'}`}
+              {totalSelected === 0 ? 'Pick at least one number' : `Echo will call ${totalSelected} ${totalSelected === 1 ? 'number' : 'numbers'}`}
             </span>
             <button className="agent-btn-ghost" onClick={onClose} disabled={submitting}>Cancel</button>
             <button
               className="agent-btn-primary"
               onClick={handleInitiate}
-              disabled={submitting || selected.size === 0 || !callContext.trim()}
+              disabled={submitting || totalSelected === 0 || !callContext.trim()}
             >
-              {submitting ? 'Starting calls…' : selected.size === 1 ? 'Start the call' : `Start ${selected.size} calls`}
+              {submitting ? 'Starting calls…' : totalSelected === 1 ? 'Start the call' : `Start ${totalSelected} calls`}
             </button>
           </footer>
         )}

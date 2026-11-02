@@ -222,6 +222,40 @@ export async function mockRequest(method, path, body) {
     calls.set(callId, { startedAt: Date.now() })
     return { status: 'initiated', phone_number: '(555) 010-1234', call_id: callId, message: 'Test call initiated to (555) 010-1234. Pick up to hear how the agent sounds.' }
   }
+  if (method === 'POST' && path === '/api/v1/quick-call/plan') {
+    const rough = (body?.prompt || '').trim()
+    await wait(900)
+    return { context:
+`Goal: leave the call with a confirmed appointment or the earliest realistic option, plus the price, so the customer can decide without calling back.
+Open: "Hi, this is Echo, an assistant calling on behalf of a customer who'd like to book a cleaning. Do you have a moment?"
+Share: new patient, paying without insurance, prefers the next two weeks, mornings if possible.
+Ask, in order:
+1. Earliest morning slot in the next two weeks? (If none: earliest at any time, or a waitlist for cancellations.)
+2. Price for a first visit with cleaning and X-rays, without insurance? (If they can't say: ask for a typical range and whether there's a new-patient offer.)
+3. What should they bring, and is there paperwork to do ahead? (If unsure: ask for an email with the forms.)
+Decide: book any morning slot in the next two weeks if the price is in a normal range; leave open anything over that or outside the window, and say you'll check and call back.
+Close: read back the day, time, and price, ask for the name of who you spoke to, and thank them.
+If voicemail: "Hi, this is Echo calling for a customer who'd like to book a first cleaning in the next two weeks. Please call back at the number on your screen, or we'll try again tomorrow. Thank you."
+
+(Based on your note: ${rough.slice(0, 140)})` }
+  }
+  if (method === 'POST' && path === '/api/v1/quick-call/resolve') {
+    const text = body?.prompt || ''
+    const digits = (text.match(/\+?\d[\d\s().-]{6,}\d/) || [''])[0].replace(/[^\d+]/g, '')
+    await wait(700)
+    if (digits) return { phone_number: digits.startsWith('+') ? digits : '+1' + digits.replace(/^1/, ''), context: text, business: null, source: 'prompt' }
+    throw new Error('Add the phone number to call, for example “Call +1 201 555 0100 and ask whether they have appointments this week.”')
+  }
+  if (method === 'POST' && path === '/api/v1/quick-call') {
+    const callId = uid('call')
+    calls.set(callId, { startedAt: Date.now() })
+    await wait(600)
+    return { call_id: callId, phone_number: body?.phone_number, context: body?.context, business: body?.business || null }
+  }
+  mm = m(/^\/api\/v1\/quick-call\/([^/]+)$/)
+  if (mm && method === 'GET') {
+    return mockCallStatus(mm[1])
+  }
   mm = m(/^\/api\/v1\/sessions\/([^/]+)\/agent\/call\/([^/]+)$/)
   if (mm && method === 'GET') {
     return mockCallStatus(mm[2])
