@@ -10,6 +10,7 @@ import './button-polish.css'
 import './welcome.css'
 import './discovery.css'
 import './sidebar-toggle.css'
+import './interactions.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

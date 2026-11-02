@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Activity, ArrowUpRight, BadgeCheck, Bell, Building2, CalendarDays, Check,
   ChevronRight, Clock3, CreditCard, History as HistoryIcon, LifeBuoy, Menu,
@@ -8,8 +8,8 @@ import {
   PanelLeftClose, PanelLeftOpen,
 } from 'lucide-react'
 
-type Page = 'home' | 'history' | 'contacts' | 'billing' | 'profile' | 'voice' | 'rules' | 'notifications' | 'approvals' | 'signin'
-type Modal = 'signin' | 'credits' | null
+type Page = 'home' | 'history' | 'contacts' | 'billing' | 'profile' | 'voice' | 'rules' | 'notifications' | 'approvals' | 'help' | 'signin'
+type Modal = 'signin' | 'credits' | 'payment' | null
 
 const suggestions = [
   { icon: '🏨', label: 'Hotels', text: 'Does this hotel allow dogs over 50 lbs?', image: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=700&q=82' },
@@ -43,6 +43,36 @@ function App() {
   const [cursor, setCursor] = useState({ x: 0, y: 0 })
   const [showWelcome, setShowWelcome] = useState(true)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [showSuggestions, setShowSuggestions] = useState(false)
+  const [isListening, setIsListening] = useState(false)
+  const [micError, setMicError] = useState('')
+  const [stripeStatus, setStripeStatus] = useState('')
+  const [stripeBusy, setStripeBusy] = useState(false)
+  const accountWrapRef = useRef<HTMLDivElement>(null)
+  const searchWrapRef = useRef<HTMLDivElement>(null)
+  const mediaStreamRef = useRef<MediaStream | null>(null)
+
+  useEffect(() => {
+    const closeFloatingMenus = (event: PointerEvent) => {
+      const target = event.target
+      if (!(target instanceof Node)) return
+      if (!accountWrapRef.current?.contains(target)) setShowAccountMenu(false)
+      if (!searchWrapRef.current?.contains(target)) setShowSuggestions(false)
+    }
+    document.addEventListener('pointerdown', closeFloatingMenus)
+    return () => document.removeEventListener('pointerdown', closeFloatingMenus)
+  }, [])
+
+  useEffect(() => () => {
+    mediaStreamRef.current?.getTracks().forEach((track) => track.stop())
+  }, [])
+
+  useEffect(() => {
+    if (page === 'home' || !mediaStreamRef.current) return
+    mediaStreamRef.current.getTracks().forEach((track) => track.stop())
+    mediaStreamRef.current = null
+    setIsListening(false)
+  }, [page])
 
   const playWelcomeTone = () => {
     try {
@@ -72,13 +102,51 @@ function App() {
 
   useEffect(() => {
     playWelcomeTone()
-    const timer = window.setTimeout(() => setShowWelcome(false), 2100)
+    const timer = window.setTimeout(() => setShowWelcome(false), 4500)
     return () => window.clearTimeout(timer)
   }, [])
 
   const enterEcho = () => {
     playWelcomeTone()
     setShowWelcome(false)
+  }
+
+  const toggleListening = async () => {
+    setMicError('')
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => track.stop())
+      mediaStreamRef.current = null
+      setIsListening(false)
+      return
+    }
+    try {
+      mediaStreamRef.current = await navigator.mediaDevices.getUserMedia({ audio: true })
+      setIsListening(true)
+    } catch {
+      setIsListening(false)
+      setMicError('Microphone access is unavailable. Check your browser permissions and try again.')
+    }
+  }
+
+  const startStripeFlow = async (flow: 'portal' | 'checkout', amount?: number) => {
+    setStripeBusy(true)
+    setStripeStatus('')
+    try {
+      const response = await fetch(`/api/v1/billing/${flow === 'portal' ? 'portal-session' : 'checkout-session'}`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        ...(amount ? { body: JSON.stringify({ amount_cents: amount * 100, currency: 'usd' }) } : {}),
+      })
+      if (!response.ok) throw new Error('The secure billing service is unavailable.')
+      const result = await response.json() as { url?: string }
+      if (!result.url) throw new Error('The billing service did not return a Stripe URL.')
+      window.location.assign(result.url)
+    } catch (error) {
+      setStripeStatus(error instanceof Error ? error.message : 'Could not open secure billing.')
+    } finally {
+      setStripeBusy(false)
+    }
   }
 
   const startCall = (text = query) => {
@@ -94,7 +162,7 @@ function App() {
       <div className="cursor-mesh" />
       <aside className={`sidebar ${showMenu ? 'sidebar-open' : ''}`}>
         <div className="brand-row">
-          <div className="brand-mark"><span /></div>
+          <button className="brand-mark" aria-label="Expand sidebar" onClick={() => setSidebarCollapsed(false)}><span /></button>
           <span className="brand-name">echo</span>
           <button className="mobile-close icon-button" onClick={() => setShowMenu(false)}><X size={18} /></button>
         </div>
@@ -124,25 +192,30 @@ function App() {
           <div className="topbar-note"><span className="pulse-dot" /> Ready to chase the details?</div>
           <div className="topbar-actions">
             <div className="call-pill"><span>Calls</span><b>4 free</b></div>
+            {(page === 'home' || page === 'signin') && <button className="icon-button" aria-label="Help center" title="Help center" onClick={() => setPage('help')}><LifeBuoy size={17} /></button>}
             <button className="icon-button notification-button" onClick={() => setPage('notifications')}><Bell size={18} /><i /></button>
-            <div className="account-wrap"><button className="profile-button" onClick={() => signedIn ? setShowAccountMenu((value) => !value) : setModal('signin')}><span>{signedIn ? 'SK' : <UserRound size={17} />}</span></button>{showAccountMenu && <AccountMenu setPage={setPage} signOut={() => { setSignedIn(false); setShowAccountMenu(false); setModal('signin') }} />}</div>
+            <div className="account-wrap" ref={accountWrapRef}><button className="profile-button" onClick={() => signedIn ? setShowAccountMenu((value) => !value) : setModal('signin')}><span>{signedIn ? 'SK' : <UserRound size={17} />}</span></button>{showAccountMenu && <AccountMenu setPage={setPage} signOut={() => { setSignedIn(false); setShowAccountMenu(false); setModal('signin') }} />}</div>
             <button className="theme-toggle" onClick={() => setLightMode((value) => !value)} aria-label="Toggle theme">{lightMode ? <Moon size={17} /> : <Sun size={17} />}</button>
           </div>
         </header>
-        <div className="page-content">
-          {page === 'home' && <Home query={query} setQuery={setQuery} startCall={startCall} isCalling={isCalling} />}
-          {page === 'history' && <HistoryPage />}
-          {page === 'contacts' && <ContactsPage />}
-          {page === 'billing' && <BillingPage onCredits={() => setModal('credits')} />}
+        <div className="page-content" onClickCapture={(event) => {
+          const target = event.target
+          if (target instanceof Element && target.closest('button')?.textContent?.includes('Help center')) setPage('help')
+        }}>
+          {page === 'home' && <Home query={query} setQuery={setQuery} startCall={startCall} isCalling={isCalling} showSuggestions={showSuggestions} setShowSuggestions={setShowSuggestions} searchWrapRef={searchWrapRef} isListening={isListening} micError={micError} toggleListening={toggleListening} onHistory={() => setPage('history')} />}
+          {page === 'history' && <HistoryPage onHelp={() => setPage('help')} />}
+          {page === 'contacts' && <ContactsPage onHelp={() => setPage('help')} onHistory={() => setPage('history')} />}
+          {page === 'billing' && <BillingPage onCredits={() => setModal('credits')} onPayment={() => setModal('payment')} onHelp={() => setPage('help')} />}
           {page === 'profile' && <ProfilePage setPage={setPage} />}
           {page === 'voice' && <VoiceStudioPage />}
           {page === 'rules' && <RulesPage />}
           {page === 'notifications' && <NotificationsPage />}
           {page === 'approvals' && <ApprovalsPage />}
+          {page === 'help' && <HelpCenterPage />}
           {page === 'signin' && <SignInPage onSignIn={() => { setSignedIn(true); setPage('home') }} />}
         </div>
       </main>
-      {modal && <ModalView type={modal} close={() => setModal(null)} onSignIn={() => { setSignedIn(true); setModal(null); setPage('home') }} />}
+      {modal && <ModalView type={modal} close={() => setModal(null)} onSignIn={() => { setSignedIn(true); setModal(null); setPage('home') }} onStripe={(flow, amount) => void startStripeFlow(flow, amount)} stripeStatus={stripeStatus} stripeBusy={stripeBusy} />}
       {showWelcome && <div className="welcome-screen" onClick={enterEcho}><div className="welcome-orbit orbit-one" /><div className="welcome-orbit orbit-two" /><div className="welcome-mark"><span /></div><div className="welcome-name">echo</div><p>good to have you here</p><button onClick={enterEcho}>Enter quietly <ArrowUpRight size={14} /></button></div>}
     </div>
   )
@@ -152,7 +225,7 @@ function NavItem({ icon, label, active, onClick }: { icon: React.ReactNode; labe
   return <button className={`nav-item ${active ? 'active' : ''}`} onClick={onClick}>{icon}<span>{label}</span>{active && <ChevronRight size={14} />}</button>
 }
 
-function Home({ query, setQuery, startCall, isCalling }: { query: string; setQuery: (value: string) => void; startCall: (text?: string) => void; isCalling: boolean }) {
+function Home({ query, setQuery, startCall, isCalling, showSuggestions, setShowSuggestions, searchWrapRef, isListening, micError, toggleListening, onHistory }: { query: string; setQuery: (value: string) => void; startCall: (text?: string) => void; isCalling: boolean; showSuggestions: boolean; setShowSuggestions: (value: boolean) => void; searchWrapRef: React.RefObject<HTMLDivElement | null>; isListening: boolean; micError: string; toggleListening: () => void; onHistory: () => void }) {
   const [showMap, setShowMap] = useState(false)
   const nearbySuggestions = ['Find restaurants near me', 'Show nearby hotels', 'Which company knows this best?', 'Compare places near me']
   return <div className="home-page">
@@ -161,17 +234,18 @@ function Home({ query, setQuery, startCall, isCalling }: { query: string; setQue
       <h1>What can <span>echo</span> find<br className="desktop-only" /> out for you?</h1>
       <p>Tell us what you need to know. We’ll search first, then call the right person when it matters.</p>
     </div>
-    <div className={`search-wrap ${isCalling ? 'is-calling' : ''}`}>
+    <div ref={searchWrapRef} className={`search-wrap ${isCalling ? 'is-calling' : ''} ${isListening ? 'is-listening' : ''}`}>
       <div className="search-glow" />
-      <textarea value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Ask anything about a business..." rows={1} />
-      <div className="search-tools"><button className="mic-button"><Mic size={18} /></button><button className="send-button" onClick={() => startCall()}><Send size={18} /></button></div>
-      {query.length > 0 && !isCalling && <div className="autocomplete"><div><span>Before Echo calls</span><b>Would you like to add a detail?</b></div><button onClick={() => setQuery(`${query} — for this week`)}>This week</button><button onClick={() => setQuery(`${query} — nearest location`)}>Nearest</button><div className="suggestion-divider" />{nearbySuggestions.map((suggestion) => <button key={suggestion} onClick={() => suggestion.startsWith('Show') ? setShowMap(true) : setQuery(suggestion)}>{suggestion}</button>)}</div>}
+      <textarea value={query} onFocus={() => setShowSuggestions(true)} onChange={(event) => { setQuery(event.target.value); setShowSuggestions(true) }} placeholder="Ask anything about a business..." rows={1} />
+      <div className="search-tools"><button className={`mic-button ${isListening ? 'recording' : ''}`} onClick={toggleListening} aria-label={isListening ? 'Stop listening' : 'Start voice input'} aria-pressed={isListening}>{isListening ? <CircleStop size={18} /> : <Mic size={18} />}</button><button className="send-button" onClick={() => { setShowSuggestions(false); startCall() }}><Send size={18} /></button></div>
+      {(isListening || micError) && <div className={`listening-status ${micError ? 'listening-error' : ''}`} role="status">{isListening && <span className="recording-bars"><i /><i /><i /><i /><i /></span>}{micError || 'Listening · click the microphone to stop'}</div>}
+      {query.length > 0 && !isCalling && <div className={`autocomplete ${showSuggestions ? 'autocomplete-open' : 'autocomplete-closed'}`} aria-hidden={!showSuggestions}><div><span>Before Echo calls</span><b>Would you like to add a detail?</b></div><button onClick={() => setQuery(`${query} — for this week`)}>This week</button><button onClick={() => setQuery(`${query} — nearest location`)}>Nearest</button><div className="suggestion-divider" />{nearbySuggestions.map((suggestion) => <button key={suggestion} onClick={() => suggestion.startsWith('Show') ? setShowMap(true) : setQuery(suggestion)}>{suggestion}</button>)}</div>}
     </div>
     {isCalling ? <LiveCall /> : <>
       <div className="suggestion-grid">{suggestions.map((item) => <button className="suggestion-card" key={item.label} onClick={() => setQuery(item.text)}><img className="suggestion-image" src={item.image} alt="" /><span className="emoji-float">{item.icon}</span><small>{item.label}</small><strong>{item.text}</strong><span className="card-hint">Review first <ArrowUpRight size={14} /></span></button>)}</div>
       {showMap && <NearbyMap close={() => setShowMap(false)} />}
       <div className="activity-heading"><span /><small>Recent activity</small><span /></div>
-      <div className="recent-row"><div className="status-icon"><Check size={16} /></div><div><strong>Joe's Italian Restaurant</strong><p>Private dining available for 20 guests</p></div><time>4:32 PM</time><ArrowUpRight size={17} /></div>
+      <button className="recent-row" onClick={onHistory}><div className="status-icon"><Check size={16} /></div><div><strong>Joe's Italian Restaurant</strong><p>Private dining available for 20 guests</p></div><time>4:32 PM</time><ArrowUpRight size={17} /></button>
     </>}
   </div>
 }
@@ -194,27 +268,58 @@ function LiveCall() {
   </section>
 }
 
-function ContactsPage() {
-  return <PageFrame eyebrow="Your network" title="Contacts" description="Businesses and people echo has helped you reach."><div className="page-toolbar"><div className="filter-search"><Search size={17} /><input placeholder="Search contacts" /></div><button className="primary-button"><Plus size={17} /> Add contact</button></div><div className="contact-grid">{contacts.map((contact) => <article className="contact-card" key={contact.name}><div className={`contact-avatar ${contact.color}`}>{contact.initials}</div><div className="contact-info"><div className="contact-title"><h3>{contact.name}</h3><MoreHorizontal size={17} /></div><span>{contact.type}</span><p><PhoneCall size={14} /> {contact.phone}</p><small>{contact.detail}</small></div><button className="round-action"><PhoneCall size={16} /></button></article>)}</div></PageFrame>
+function ContactsPage({ onHelp, onHistory }: { onHelp: () => void; onHistory: () => void }) {
+  const [contactList, setContactList] = useState(contacts)
+  const [openMenu, setOpenMenu] = useState<string | null>(null)
+  const [notice, setNotice] = useState('')
+  return <PageFrame eyebrow="Your network" title="Contacts" description="Businesses and people echo has helped you reach." onHelp={onHelp}><div className="page-toolbar"><div className="filter-search"><Search size={17} /><input placeholder="Search contacts" /></div><button className="primary-button"><Plus size={17} /> Add contact</button></div><div className="contact-grid">{contactList.map((contact) => <article className="contact-card" key={contact.name}><div className={`contact-avatar ${contact.color}`}>{contact.initials}</div><div className="contact-info"><div className="contact-title"><h3>{contact.name}</h3><div className="contact-menu-wrap"><button className="contact-menu-trigger" aria-label={`Options for ${contact.name}`} aria-expanded={openMenu === contact.name} onClick={() => setOpenMenu((value) => value === contact.name ? null : contact.name)}><MoreHorizontal size={17} /></button>{openMenu === contact.name && <div className="contact-menu"><button onClick={() => { setOpenMenu(null); onHistory() }}><HistoryIcon size={14} /> View call history</button><button onClick={async () => { try { await navigator.clipboard.writeText(contact.phone); setNotice(`${contact.phone} copied`) } catch { setNotice('Clipboard access is unavailable') } setOpenMenu(null) }}><PhoneCall size={14} /> Copy phone number</button><button onClick={() => { setContactList((items) => items.filter((item) => item.name !== contact.name)); setOpenMenu(null) }}><Trash2 size={14} /> Remove contact</button></div>}</div></div><span>{contact.type}</span><p><PhoneCall size={14} /> {contact.phone}</p><small>{contact.detail}</small></div><button className="round-action" aria-label={`Call ${contact.name}`}><PhoneCall size={16} /></button></article>)}</div>{notice && <div className="inline-notice" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Dismiss"><X size={14} /></button></div>}</PageFrame>
 }
 
-function HistoryPage() {
-  const [selectedDay, setSelectedDay] = useState(21)
-  const selectedCalls = calls.filter((call) => call.date.includes(`Sep ${selectedDay}`) || (selectedDay === 21 && call.date.startsWith('Today')))
-  return <PageFrame eyebrow="Your trail of answers" title="Call history" description="A clear record of every question, answer, and follow-up."><div className="history-layout"><div className="calendar-card"><div className="calendar-head"><button aria-label="Previous month">‹</button><strong>September 2026</strong><button aria-label="Next month">›</button></div><div className="weekdays">{['Su','Mo','Tu','We','Th','Fr','Sa'].map((day) => <span key={day}>{day}</span>)}</div><div className="calendar-grid">{Array.from({ length: 30 }, (_, i) => { const day = i + 1; const hasCall = [18, 19, 21].includes(day); return <button className={`${day === selectedDay ? 'today' : ''} ${hasCall ? 'has-call' : ''}`} onClick={() => setSelectedDay(day)} aria-label={`View calls for September ${day}`} key={day}>{day}</button> })}</div><div className="calendar-legend"><span /><small>Calls made</small></div><div className="selected-date"><CalendarDays size={15} /><div><strong>September {selectedDay}</strong><small>{selectedCalls.length ? `${selectedCalls.length} call${selectedCalls.length > 1 ? 's' : ''} on this date` : 'No calls on this date'}</small></div></div></div><div className="call-list"><div className="list-top"><h2>{selectedCalls.length ? `Calls on Sep ${selectedDay}` : 'All calls'}</h2><button className="date-filter" onClick={() => setSelectedDay(21)}><CalendarDays size={15} /> Reset date <ChevronRight size={14} /></button></div>{(selectedCalls.length ? selectedCalls : calls).map((call) => <article className="call-row" key={`${call.date}-${call.time}`}><div className={`call-badge ${call.status === 'Answered' ? 'answered' : 'missed'}`}><PhoneCall size={15} /></div><div className="call-main"><div><strong>{call.name}</strong><span>{call.date} · {call.time}</span></div><p>{call.summary}</p></div><div className="call-meta"><b>{call.duration}</b><small>{call.status}</small></div><ChevronRight size={16} /></article>)}</div></div></PageFrame>
+function HistoryPage({ onHelp }: { onHelp: () => void }) {
+  const [month, setMonth] = useState(new Date(2026, 8, 1))
+  const [selectedDay, setSelectedDay] = useState<number | null>(21)
+  const [dateMenuOpen, setDateMenuOpen] = useState(false)
+  const monthIndex = month.getMonth()
+  const year = month.getFullYear()
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate()
+  const firstWeekday = new Date(year, monthIndex, 1).getDay()
+  const monthName = month.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+  const callCalendarDate = (dateLabel: string) => {
+    const match = dateLabel.match(/([A-Za-z]{3})\s+(\d{1,2})(?:,\s*(\d{4}))?/)
+    if (!match) return null
+    const callYear = Number(match[3] ?? 2026)
+    return { month: new Date(`${match[1]} 1, ${callYear}`).getMonth(), day: Number(match[2]), year: callYear }
+  }
+  const callsInMonth = calls.filter((call) => {
+    const callDate = callCalendarDate(call.date)
+    return callDate?.month === monthIndex && callDate.year === year
+  })
+  const callCountForDay = (day: number) => callsInMonth.filter((call) => callCalendarDate(call.date)?.day === day).length
+  const selectedCalls = selectedDay === null ? callsInMonth : callsInMonth.filter((call) => callCalendarDate(call.date)?.day === selectedDay)
+  const calendarCells = [...Array.from({ length: firstWeekday }, () => null), ...Array.from({ length: daysInMonth }, (_, index) => index + 1)]
+  const shiftMonth = (amount: number) => { setMonth(new Date(year, monthIndex + amount, 1)); setSelectedDay(null) }
+  const chooseDate = (value: string) => {
+    if (!value) return
+    const date = new Date(`${value}T12:00:00`)
+    setMonth(new Date(date.getFullYear(), date.getMonth(), 1))
+    setSelectedDay(date.getDate())
+    setDateMenuOpen(false)
+  }
+  return <PageFrame eyebrow="Your trail of answers" title="Call history" description="A clear record of every question, answer, and follow-up." onHelp={onHelp}><div className="history-layout"><div className="calendar-card"><div className="calendar-head"><button className="calendar-prev" aria-label="Previous month" onClick={() => shiftMonth(-1)}>‹</button><strong>{monthName}</strong><button className="calendar-next" aria-label="Next month" onClick={() => shiftMonth(1)}>›</button></div><div className="weekdays">{['Su','Mo','Tu','We','Th','Fr','Sa'].map((day) => <span key={day}>{day}</span>)}</div><div className="calendar-grid">{calendarCells.map((day, index) => day === null ? <span className="calendar-empty" key={`empty-${index}`} aria-hidden="true" /> : <button className={`${day === selectedDay ? 'today' : ''} ${callCountForDay(day) ? 'has-call' : ''}`} onClick={() => setSelectedDay(day)} aria-label={`September ${day}, ${callCountForDay(day)} calls`} key={day}><span className="calendar-day-number">{day}</span>{callCountForDay(day) > 0 && <span className="calendar-count">{callCountForDay(day)}</span>}</button>)}</div><div className="calendar-legend"><span /><small>Calls made</small></div><div className="selected-date"><CalendarDays size={15} /><div><strong>{selectedDay ? `${month.toLocaleDateString('en-US', { month: 'long' })} ${selectedDay}` : monthName}</strong><small>{selectedDay === null ? `${callsInMonth.length} calls this month` : `${selectedCalls.length} call${selectedCalls.length === 1 ? '' : 's'} on this date`}</small></div></div></div><div className="call-list"><div className="list-top"><h2>{selectedDay === null ? 'All calls' : `Calls on ${month.toLocaleDateString('en-US', { month: 'short' })} ${selectedDay}`}</h2><div className="date-filter-wrap"><button className="date-filter" aria-expanded={dateMenuOpen} onClick={() => setDateMenuOpen((value) => !value)}><CalendarDays size={15} /> Reset date <ChevronRight size={14} /></button>{dateMenuOpen && <div className="date-filter-menu"><button onClick={() => { setSelectedDay(null); setDateMenuOpen(false) }}>Show all calls</button><button onClick={() => { setMonth(new Date(2026, 8, 1)); setSelectedDay(21); setDateMenuOpen(false) }}>September 21, 2026</button><label>Choose a date<input type="date" onChange={(event) => chooseDate(event.target.value)} /></label></div>}</div></div>{selectedCalls.length ? selectedCalls.map((call) => <article className="call-row" key={`${call.date}-${call.time}`}><div className={`call-badge ${call.status === 'Answered' ? 'answered' : 'missed'}`}><PhoneCall size={15} /></div><div className="call-main"><div><strong>{call.name}</strong><span>{call.date} · {call.time}</span></div><p>{call.summary}</p></div><div className="call-meta"><b>{call.duration}</b><small>{call.status}</small></div><ChevronRight size={16} /></article>) : <div className="empty-history">No calls match this date.</div>}</div></div></PageFrame>
 }
 
-function BillingPage({ onCredits }: { onCredits: () => void }) {
-  return <PageFrame eyebrow="Clear, only when you use it" title="Pay as you go" description="No subscription and no unused credits. Every completed call is charged to your payment method."><div className="billing-top"><div><span className="mini-label">Available balance</span><strong className="balance">$18.40</strong><p>Calls are charged after they finish. Estimated $0.60–$1.20 per call.</p></div><button className="primary-button" onClick={onCredits}><CreditCard size={17} /> Add funds</button></div><div className="billing-grid"><div className="plan-card current"><div className="plan-label">Your usage <BadgeCheck size={16} /></div><h2>Pay as you go</h2><p>Use Echo when you need it, with a receipt for every call.</p><div className="plan-price">$0.84 <small>last call</small></div><div className="plan-line"><Check size={15} /> No monthly commitment</div><div className="plan-line"><Check size={15} /> Stop anytime</div></div><div className="plan-card featured"><div className="plan-label">Usage controls</div><h2>Stay in control</h2><p>Set a spending ceiling before Echo calls for you.</p><div className="plan-price">$10 <small>daily limit</small></div><div className="plan-line"><Check size={15} /> Approval before your limit</div><div className="plan-line"><Check size={15} /> Email receipt after each call</div><button className="dark-button" onClick={onCredits}>Manage funds <ArrowUpRight size={15} /></button></div></div><div className="invoice-row"><div><WalletCards size={18} /><span><strong>Payment method</strong><small>Visa ending in 4242 · charged per call</small></span></div><button className="text-button">Manage <ChevronRight size={15} /></button></div></PageFrame>
+function BillingPage({ onCredits, onPayment, onHelp }: { onCredits: () => void; onPayment: () => void; onHelp: () => void }) {
+  return <PageFrame eyebrow="Clear, only when you use it" title="Pay as you go" description="No subscription and no unused credits. Every completed call is charged to your payment method." onHelp={onHelp}><div className="billing-top"><div><span className="mini-label">Available balance</span><strong className="balance">$18.40</strong><p>Calls are charged after they finish. Estimated $0.60–$1.20 per call.</p></div><button className="primary-button" onClick={onCredits}><CreditCard size={17} /> Add funds</button></div><div className="billing-grid"><div className="plan-card current"><div className="plan-label">Your usage <BadgeCheck size={16} /></div><h2>Pay as you go</h2><p>Use Echo when you need it, with a receipt for every call.</p><div className="plan-price">$0.84 <small>last call</small></div><div className="plan-line"><Check size={15} /> No monthly commitment</div><div className="plan-line"><Check size={15} /> Stop anytime</div></div><div className="plan-card featured"><div className="plan-label">Usage controls</div><h2>Stay in control</h2><p>Set a spending ceiling before Echo calls for you.</p><div className="plan-price">$10 <small>daily limit</small></div><div className="plan-line"><Check size={15} /> Approval before your limit</div><div className="plan-line"><Check size={15} /> Email receipt after each call</div><button className="dark-button" onClick={onCredits}>Manage funds <ArrowUpRight size={15} /></button></div></div><div className="invoice-row"><div><WalletCards size={18} /><span><strong>Payment method</strong><small>Managed securely by Stripe</small></span></div><button className="text-button" onClick={onPayment}>Manage <ChevronRight size={15} /></button></div></PageFrame>
 }
 
-function PageFrame({ eyebrow, title, description, children }: { eyebrow: string; title: string; description: string; children: React.ReactNode }) {
-  return <div className="inner-page"><div className="page-heading"><div><div className="hero-kicker"><Sparkles size={14} /> {eyebrow}</div><h1>{title}</h1><p>{description}</p></div><button className="quiet-button"><LifeBuoy size={16} /> Help center</button></div>{children}</div>
+function PageFrame({ eyebrow, title, description, children, onHelp }: { eyebrow: string; title: string; description: string; children: React.ReactNode; onHelp?: () => void }) {
+  return <div className="inner-page"><div className="page-heading"><div><div className="hero-kicker"><Sparkles size={14} /> {eyebrow}</div><h1>{title}</h1><p>{description}</p></div><button className="quiet-button" onClick={onHelp}><LifeBuoy size={16} /> Help center</button></div>{children}</div>
 }
 
-function ModalView({ type, close, onSignIn }: { type: Exclude<Modal, null>; close: () => void; onSignIn: () => void }) {
+function ModalView({ type, close, onSignIn, onStripe, stripeStatus, stripeBusy }: { type: Exclude<Modal, null>; close: () => void; onSignIn: () => void; onStripe: (flow: 'portal' | 'checkout', amount?: number) => void; stripeStatus: string; stripeBusy: boolean }) {
   const signin = type === 'signin'
-  return <div className="modal-backdrop" onClick={close}><div className="modal-card" onClick={(event) => event.stopPropagation()}><button className="modal-close" onClick={close}><X size={18} /></button>{signin ? <><div className="modal-icon"><UserRound size={22} /></div><div className="modal-kicker">Login required</div><h2>Sign in to Echo</h2><p>You are signed out. Log in to use your account settings, credits, and saved calls.</p><button className="social-button" onClick={onSignIn}><span className="google-g">G</span> Continue with Google</button><button className="primary-button full" onClick={onSignIn}>Log in with email <ArrowUpRight size={16} /></button><small className="modal-foot">You can close this window and keep browsing.</small></> : <><div className="modal-icon mint-icon"><CreditCard size={22} /></div><div className="modal-kicker">Pay only when you call</div><h2>Add funds</h2><p>Keep a balance for completed calls. Echo charges your payment method per call, never by subscription.</p><div className="credit-options"><button className="credit-option"><strong>$10</strong><span>balance</span><b>~10 calls</b></button><button className="credit-option selected"><strong>$20</strong><span>balance</span><b>~20 calls</b><em>Recommended</em></button><button className="credit-option"><strong>$50</strong><span>balance</span><b>~50 calls</b></button></div><button className="primary-button full">Continue to payment <ArrowUpRight size={16} /></button><small className="modal-foot">Usage receipts are sent after each completed call.</small></>}</div></div>
+  const [amount, setAmount] = useState(20)
+  return <div className="modal-backdrop" onClick={close}><div className="modal-card" onClick={(event) => event.stopPropagation()}><button className="modal-close" onClick={close} aria-label="Close"><X size={18} /></button>{signin ? <><div className="modal-icon"><UserRound size={22} /></div><div className="modal-kicker">Login required</div><h2>Sign in to Echo</h2><p>You are signed out. Log in to use your account settings, credits, and saved calls.</p><button className="social-button" onClick={onSignIn}><span className="google-g">G</span> Continue with Google</button><button className="primary-button full" onClick={onSignIn}>Log in with email <ArrowUpRight size={16} /></button><small className="modal-foot">You can close this window and keep browsing.</small></> : type === 'payment' ? <><div className="modal-icon mint-icon"><CreditCard size={22} /></div><div className="modal-kicker">Secure billing</div><h2>Payment method</h2><p>Your card details are managed in Stripe’s secure billing portal. Echo never stores your full card number.</p><button className="primary-button full" onClick={() => onStripe('portal')} disabled={stripeBusy}>{stripeBusy ? 'Opening Stripe…' : 'Open Stripe billing portal'} <ArrowUpRight size={16} /></button>{stripeStatus && <p className="stripe-status" role="status">{stripeStatus}</p>}<small className="modal-foot">You’ll return to Echo after updating your payment method.</small></> : <><div className="modal-icon mint-icon"><CreditCard size={22} /></div><div className="modal-kicker">Pay only when you call</div><h2>Add funds</h2><p>Choose an amount to continue through Stripe Checkout. Payment details stay on Stripe.</p><div className="credit-options">{[10, 20, 50].map((value) => <button className={`credit-option ${amount === value ? 'selected' : ''}`} onClick={() => setAmount(value)} key={value}><strong>${value}</strong><span>balance</span><b>~{value} calls</b>{value === 20 && <em>Recommended</em>}</button>)}</div><button className="primary-button full" onClick={() => onStripe('checkout', amount)} disabled={stripeBusy}>{stripeBusy ? 'Opening Stripe…' : 'Continue to payment'} <ArrowUpRight size={16} /></button>{stripeStatus && <p className="stripe-status" role="status">{stripeStatus}</p>}<small className="modal-foot">Usage receipts are sent after each completed call.</small></>}</div></div>
 }
 
 function AccountMenu({ setPage, signOut }: { setPage: (page: Page) => void; signOut: () => void }) {
@@ -240,6 +345,10 @@ function NotificationsPage() {
 
 function ApprovalsPage() {
   return <PageFrame eyebrow="Your permission, always" title="Approvals" description="A small inbox for decisions only you can make."><div className="approval-list"><ApprovalRow title="Share your email with Northstar Health" detail="Needed to send the insurance form you asked about." type="Personal information" /><ApprovalRow title="Reschedule your table at Joe’s" detail="The 7:30 PM table is no longer available. Echo found 8:15 PM." type="Reservation" /><ApprovalRow title="Confirm the $12 top-up" detail="Your free trial has one call remaining." type="Payment" /></div></PageFrame>
+}
+
+function HelpCenterPage() {
+  return <PageFrame eyebrow="Here when you need us" title="Help center" description="Find a quick answer or reach the Echo support team."><section className="help-center-grid"><article><LifeBuoy size={18} /><h2>Using Echo</h2><p>Write a clear question, review the details, then send it when you are ready.</p><details><summary>How does a call start?</summary><p>Echo prepares the request first. A call only starts after you submit it.</p></details></article><article><CreditCard size={18} /><h2>Billing and payments</h2><p>Payment methods are updated through Stripe’s secure billing portal.</p><details><summary>Where can I update my card?</summary><p>Open Billing, choose Manage beside your payment method, then continue to Stripe.</p></details></article><article><ShieldCheck size={18} /><h2>Privacy and approvals</h2><p>Echo pauses for decisions that need your permission.</p><details><summary>Can I review my call history?</summary><p>Your recent calls and their outcomes are listed on the Call history page.</p></details></article><a className="help-contact" href="mailto:support@echo.app"><Mail size={17} /><span><strong>Contact support</strong><small>support@echo.app</small></span><ArrowUpRight size={16} /></a></section></PageFrame>
 }
 
 function SignInPage({ onSignIn }: { onSignIn: () => void }) {
