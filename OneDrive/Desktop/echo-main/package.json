@@ -1,0 +1,14 @@
+{
+  "name": "echo",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "setup": "npm install && cd frontend && npm install",
+    "dev": "./dev.sh",
+    "build": "cd frontend && npm run build",
+    "start": "cd backend && .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

@@ -1,0 +1,70 @@
+import { useCallback, useState } from 'react'
+import { Navigate } from 'react-router-dom'
+
+import { Hero } from '@/components/landing/Hero'
+import { TopBar } from '@/components/landing/TopBar'
+import { LiveDemo } from '@/components/landing/LiveDemo'
+import { HowItWorks } from '@/components/landing/HowItWorks'
+import { WhyItMatters } from '@/components/landing/WhyItMatters'
+import { Principles } from '@/components/landing/Principles'
+import { Faq } from '@/components/landing/Faq'
+import { FinalCta } from '@/components/landing/FinalCta'
+import { SiteFooter } from '@/components/landing/SiteFooter'
+import { SCENARIOS } from '@/components/landing/demoScenarios'
+import '../styles/landing.css'
+
+/**
+ * Public marketing page at "/". The app itself lives at /app (auth-gated).
+ * Visual language comes from the Tailwind landing design on the Laura
+ * branch; styles are scoped under .landing-root so they never leak into
+ * the app pages.
+ */
+export default function Landing() {
+  const [scenarioId, setScenarioId] = useState(SCENARIOS[0].id)
+  const [playKey, setPlayKey] = useState(0)
+  const [ctaPrompt, setCtaPrompt] = useState('')
+
+  const playScenario = useCallback((id) => {
+    setScenarioId(id)
+    setPlayKey((k) => k + 1)
+  }, [])
+
+  const sendToRequestBox = useCallback((text) => {
+    setCtaPrompt(text)
+    document.getElementById('cta')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    setTimeout(() => document.getElementById('echo-request')?.focus({ preventScroll: true }), 600)
+  }, [])
+
+  const pickPrompt = useCallback(
+    (p) => {
+      if (p.scenarioId) {
+        playScenario(p.scenarioId)
+        document.getElementById('demo')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      } else {
+        sendToRequestBox(p.text)
+      }
+    },
+    [playScenario, sendToRequestBox]
+  )
+
+  // Supabase may land OAuth tokens on the root URL (its Site URL) instead of
+  // /auth/callback — forward them so sign-in completes instead of showing
+  // the marketing page.
+  if (window.location.hash.includes('access_token')) {
+    return <Navigate to={`/auth/callback${window.location.hash}`} replace />
+  }
+
+  return (
+    <div className="landing-root">
+      <TopBar />
+      <Hero onPick={pickPrompt} />
+      <LiveDemo scenarioId={scenarioId} playKey={playKey} onScenarioChange={playScenario} />
+      <HowItWorks />
+      <WhyItMatters />
+      <Principles />
+      <Faq />
+      <FinalCta prompt={ctaPrompt} onPromptChange={setCtaPrompt} />
+      <SiteFooter />
+    </div>
+  )
+}

@@ -1,0 +1,330 @@
+
+Step 1: Open Google Cloud Console
+
+Go to:
+
+https://console.cloud.google.com
+
+Sign in with the Google account you want to use.
+
+Step 2: Create a Project
+
+At the top of the page you'll see the current project name.
+
+Click it.
+
+Then click
+
+New Project
+
+Example:
+
+Project name:
+My SaaS
+
+Click
+
+Create
+
+Wait about 30 seconds until it finishes.
+
+Then make sure the new project is selected.
+
+Step 3: Configure OAuth Consent Screen
+
+On the left side:
+
+APIs & Services
+
+↓
+
+OAuth consent screen
+
+If you don't see it, use the search bar at the top and search:
+
+OAuth Consent Screen
+
+Choose
+
+External
+
+Click
+
+Create
+
+Fill in only these fields:
+
+App name
+
+Recall AI
+
+User support email
+
+Choose your email.
+
+Developer contact email
+
+Choose your email.
+
+Everything else can stay blank.
+
+Click
+
+Save and Continue
+
+Scopes
+
+Don't add anything.
+
+Click
+
+Save and Continue
+
+Test Users
+
+Click
+
+Add Users
+
+Add your own Gmail.
+
+Example
+
+yourname@gmail.com
+
+Click
+
+Save and Continue
+
+Then
+
+Back to Dashboard
+Step 4: Create OAuth Credentials
+
+Go to
+
+APIs & Services
+
+↓
+
+Credentials
+
+Click
+
+Create Credentials
+
+↓
+
+OAuth Client ID
+
+Application Type
+
+Select
+
+Web Application
+
+Name
+
+Recall Web Client
+Step 5: Authorized JavaScript Origins
+
+Click
+
+Add URI
+
+Add
+
+http://localhost:5173
+
+If you later deploy your frontend, you'll add that URL too.
+
+Step 6: Authorized Redirect URIs
+
+Click
+
+Add URI
+
+Paste exactly:
+
+https://wetvaogwyvzbmkrqfrqk.supabase.co/auth/v1/callback
+
+Double-check there are:
+
+no spaces
+no extra slash at the end
+
+Click
+
+Create
+
+A popup appears.
+
+You'll see
+
+Client ID
+
+and
+
+Client Secret
+
+Keep this popup open or copy both values.
+
+Step 7: Open Supabase
+
+Open your Supabase project.
+
+Go to
+
+Authentication
+
+↓
+
+Providers
+
+↓
+
+Google
+
+Turn on
+
+Enable Sign in with Google
+
+Paste
+
+Client ID
+
+↓
+
+Google Client ID
+
+Client Secret
+
+↓
+
+Google Client Secret
+
+Click
+
+Save
+Step 8: Configure URL Settings
+
+Still inside
+
+Authentication
+
+↓
+
+URL Configuration
+
+Site URL
+
+Set it to
+
+http://localhost:5173
+
+Redirect URLs
+
+Click
+
+Add URL
+
+Paste
+
+http://localhost:8000/api/v1/auth/callback?pkce_id=*
+
+Click Add (or press Enter if required), then Save.
+
+Step 9: Verify Your Settings
+
+You should now have:
+
+Google Cloud
+
+Authorized JavaScript Origin
+
+http://localhost:5173
+
+Authorized Redirect URI
+
+https://wetvaogwyvzbmkrqfrqk.supabase.co/auth/v1/callback
+Supabase
+
+Google Provider
+
+✅ Enabled
+
+Client ID
+
+<your Google Client ID>
+
+Client Secret
+
+<your Google Client Secret>
+
+Site URL
+
+http://localhost:5173
+
+Redirect URL
+
+http://localhost:8000/api/v1/auth/callback?pkce_id=*
+Next Step
+
+Once you've reached the OAuth Consent Screen page (or if you get stuck anywhere), tell me what you see or share a screenshot, and I'll guide you through the next screen.
+
+I only see client ID no client secret in google console but in supabase I see option to put both client id and client secret. Client Id is already filled with migration value
+
+This usually happens for one of two reasons.
+
+First, check if you're looking at the right place
+
+Go to:
+
+Google Cloud Console → APIs & Services → Credentials
+
+Click on your OAuth 2.0 Client ID (don't just copy the Client ID from the list).
+
+On the details page, you should see both:
+
+Client ID
+Client Secret (there may be a Show button to reveal it)
+
+If you only see the Client ID, let me know what page you're on.
+
+Second, if you're using Supabase's default Google OAuth
+
+You mentioned:
+
+"Client ID is already filled with migration value."
+
+This is important.
+
+Supabase sometimes pre-populates the Google provider with its own shared OAuth credentials ("migration" or shared provider). In that case:
+
+You don't need to create your own Google OAuth credentials.
+You won't have your own Client Secret because you're using Supabase's shared credentials.
+
+If the provider already has a Client ID filled in and indicates it's using shared credentials, you can often leave it as-is for development.
+
+Can you tell me which of these you see in Supabase?
+Is there a banner or message that says something like "Using shared provider credentials" or "Use your own OAuth credentials"?
+Or does it simply show a Client ID field that's already populated?
+
+A screenshot of the Google provider page in Supabase would make it easy to identify which setup you're
+
+
+
+
+
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+
+
+
+Go to Supabase → Authentication → URL Configuration and update:
+
+Setting	Old value	New value
+Site URL	http://localhost:8000 (or wherever it was)	http://localhost:5173
+Redirect URLs	http://localhost:8000/api/v1/auth/callback*	http://localhost:5173
+The redirect URL must exactly match what the backend sends as redirect_to. Remove any old backend callback URL entries.

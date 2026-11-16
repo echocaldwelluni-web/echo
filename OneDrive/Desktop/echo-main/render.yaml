@@ -1,0 +1,57 @@
+services:
+  - type: web
+    name: echo
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: starter
+    healthCheckPath: /api/v1/health
+    envVars:
+      # ── Set these in the Render dashboard (Environment tab) ──────────
+      # Supabase (required for sign-in)
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+
+      # Public URLs: both are your Render URL, e.g. https://echo-xxxx.onrender.com
+      - key: FRONTEND_URL
+        sync: false
+      - key: PUBLIC_API_URL
+        sync: false
+
+      # Business lookup (fast) and website reading
+      - key: GOOGLE_PLACES_API_KEY
+        sync: false
+      - key: APIFY_TOKEN
+        sync: false
+
+      # Claude
+      - key: ANTHROPIC_API_KEY
+        sync: false
+
+      # Calling (Bland) and billing (Stripe)
+      - key: BLAND_API_KEY
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_PUBLISHABLE_KEY
+        sync: false
+
+      # ── Fixed values ─────────────────────────────────────────────────
+      - key: FRONTEND_PATH
+        value: /app/frontend
+      - key: WEBSITE_READER
+        value: direct
+      - key: SIGNUP_REQUIRES_EMAIL_CONFIRMATION
+        value: "false"
+      - key: ANTHROPIC_MODEL
+        value: claude-sonnet-4-6
+      - key: ANTHROPIC_FAST_MODEL
+        value: claude-haiku-4-5-20251001
+      - key: BLAND_MAX_CALL_MINUTES
+        value: "3"
+      - key: PYTHONUNBUFFERED
+        value: "1"
