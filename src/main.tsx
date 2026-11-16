@@ -11,6 +11,7 @@ import './welcome.css'
 import './discovery.css'
 import './sidebar-toggle.css'
 import './interactions.css'
+import './backend.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

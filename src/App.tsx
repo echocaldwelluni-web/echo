@@ -11,6 +11,65 @@ import {
 type Page = 'home' | 'history' | 'contacts' | 'billing' | 'profile' | 'voice' | 'rules' | 'notifications' | 'approvals' | 'help' | 'signin'
 type Modal = 'signin' | 'credits' | 'payment' | null
 
+type Business = {
+  name?: string | null
+  phone?: string | null
+  address?: string | null
+  website?: string | null
+  rating?: string | null
+  callable?: boolean
+}
+
+type AgentData = {
+  call_context: string
+  businesses: Business[]
+}
+
+type CallStatus = {
+  status: string
+  completed: boolean
+  transcript: { role: string; text: string }[]
+  error?: string | null
+}
+
+class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message)
+    this.name = 'ApiError'
+  }
+}
+
+async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers)
+  headers.set('Content-Type', 'application/json')
+  const token = localStorage.getItem('access_token')
+  if (token) headers.set('Authorization', `Bearer ${token}`)
+
+  const response = await fetch(`/api/v1${path}`, { ...init, headers })
+  const payload: unknown = await response.json().catch(() => null)
+  if (!response.ok) {
+    const detail = typeof payload === 'object' && payload !== null && 'detail' in payload && typeof payload.detail === 'string'
+      ? payload.detail
+      : `Request failed (${response.status})`
+    throw new ApiError(detail, response.status)
+  }
+  return payload as T
+}
+
+function getBrowserLocation(): Promise<{ lat: number; lng: number } | null> {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) {
+      resolve(null)
+      return
+    }
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => resolve({ lat: coords.latitude, lng: coords.longitude }),
+      () => resolve(null),
+      { timeout: 8000, maximumAge: 5 * 60 * 1000 },
+    )
+  })
+}
+
 const suggestions = [
   { icon: '🏨', label: 'Hotels', text: 'Does this hotel allow dogs over 50 lbs?', image: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=700&q=82' },
   { icon: '🍽️', label: 'Restaurants', text: 'Do they have a private room for 20 people?', image: 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=700&q=82' },
@@ -38,7 +97,7 @@ function App() {
   const [isCalling, setIsCalling] = useState(false)
   const [showMenu, setShowMenu] = useState(false)
   const [showAccountMenu, setShowAccountMenu] = useState(false)
-  const [signedIn, setSignedIn] = useState(true)
+  const [signedIn, setSignedIn] = useState(() => Boolean(localStorage.getItem('access_token')))
   const [lightMode, setLightMode] = useState(false)
   const [cursor, setCursor] = useState({ x: 0, y: 0 })
   const [showWelcome, setShowWelcome] = useState(true)
@@ -48,6 +107,15 @@ function App() {
   const [micError, setMicError] = useState('')
   const [stripeStatus, setStripeStatus] = useState('')
   const [stripeBusy, setStripeBusy] = useState(false)
+  const [authBusy, setAuthBusy] = useState(false)
+  const [authError, setAuthError] = useState('')
+  const [searchBusy, setSearchBusy] = useState(false)
+  const [searchError, setSearchError] = useState('')
+  const [callError, setCallError] = useState('')
+  const [searchSessionId, setSearchSessionId] = useState('')
+  const [callContext, setCallContext] = useState('')
+  const [businesses, setBusinesses] = useState<Business[]>([])
+  const [activeCall, setActiveCall] = useState<{ id: string; name: string; status: CallStatus | null } | null>(null)
   const accountWrapRef = useRef<HTMLDivElement>(null)
   const searchWrapRef = useRef<HTMLDivElement>(null)
   const mediaStreamRef = useRef<MediaStream | null>(null)
@@ -61,6 +129,41 @@ function App() {
     }
     document.addEventListener('pointerdown', closeFloatingMenus)
     return () => document.removeEventListener('pointerdown', closeFloatingMenus)
+  }, [])
+
+  useEffect(() => {
+    const fragment = new URLSearchParams(window.location.hash.slice(1))
+    const accessToken = fragment.get('access_token')
+    const refreshToken = fragment.get('refresh_token')
+    if (accessToken) localStorage.setItem('access_token', accessToken)
+    if (refreshToken) localStorage.setItem('refresh_token', refreshToken)
+    if (accessToken) window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`)
+
+    if (!localStorage.getItem('access_token')) {
+      setSignedIn(false)
+      return
+    }
+    let cancelled = false
+    const validateSession = async () => {
+      try {
+        await apiRequest('/auth/me')
+        if (accessToken) await apiRequest('/auth/sync', { method: 'POST' })
+        if (!cancelled) setSignedIn(true)
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+          localStorage.removeItem('access_token')
+          localStorage.removeItem('refresh_token')
+          if (!cancelled) {
+            setSignedIn(false)
+            setAuthError('Your session has expired. Please sign in again.')
+          }
+        } else if (!cancelled) {
+          setAuthError(error instanceof Error ? error.message : 'Could not validate your session.')
+        }
+      }
+    }
+    void validateSession()
+    return () => { cancelled = true }
   }, [])
 
   useEffect(() => () => {
@@ -95,10 +198,26 @@ function App() {
   }
 
   useEffect(() => {
-    if (!isCalling) return
-    const timer = window.setTimeout(() => setIsCalling(false), 8500)
-    return () => window.clearTimeout(timer)
-  }, [isCalling])
+    if (!isCalling || !searchSessionId || !activeCall) return
+    let cancelled = false
+    const pollCall = async () => {
+      try {
+        const status = await apiRequest<CallStatus>(`/sessions/${searchSessionId}/agent/call/${activeCall.id}`)
+        if (cancelled) return
+        setActiveCall((current) => current ? { ...current, status } : current)
+        if (status.completed || status.status === 'failed') setIsCalling(false)
+      } catch (error) {
+        if (cancelled) return
+        setCallError(error instanceof Error ? error.message : 'Could not retrieve call status.')
+        setIsCalling(false)
+      }
+    }
+    const timer = window.setTimeout(() => void pollCall(), 3500)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [activeCall, isCalling, searchSessionId])
 
   useEffect(() => {
     playWelcomeTone()
@@ -149,10 +268,108 @@ function App() {
     }
   }
 
-  const startCall = (text = query) => {
-    if (!text.trim()) return
-    setQuery(text)
+  const startCall = async (text = query) => {
+    const prompt = text.trim()
+    if (!prompt || searchBusy) return
+    setQuery(prompt)
+    setShowSuggestions(false)
+    setSearchError('')
+    setCallError('')
+    setBusinesses([])
+    setSearchSessionId('')
+    setCallContext('')
+    setActiveCall(null)
+    setIsCalling(false)
+    if (!signedIn) {
+      setModal('signin')
+      return
+    }
+
+    setSearchBusy(true)
+    try {
+      const search = async (location?: { lat: number; lng: number }) => apiRequest<{ needs_location?: boolean; session_id?: string }>('/search', {
+        method: 'POST',
+        body: JSON.stringify({ query: prompt, ...location }),
+      })
+      let result = await search()
+      if (result.needs_location) {
+        const location = await getBrowserLocation()
+        if (!location) throw new Error('Echo needs your location for this search. Add a city or neighborhood to your request and try again.')
+        result = await search(location)
+      }
+      if (!result.session_id) throw new Error('The search did not return a session. Please try again.')
+
+      const agent = await apiRequest<AgentData>(`/sessions/${result.session_id}/agent`)
+      setSearchSessionId(result.session_id)
+      setCallContext(prompt)
+      setBusinesses(agent.businesses)
+      if (!agent.businesses.length) setSearchError('No matching businesses were returned. Try a more specific search or include a location.')
+    } catch (error) {
+      setSearchError(error instanceof Error ? error.message : 'Search failed. Please try again.')
+    } finally {
+      setSearchBusy(false)
+    }
+  }
+
+  const approveCall = async (business: Business) => {
+    if (!searchSessionId || !business.phone || !signedIn || isCalling) return
+    setCallError('')
     setIsCalling(true)
+    try {
+      const result = await apiRequest<{ calls: { name?: string | null; phone: string; call_id?: string | null; status: string; error?: string | null }[]; message: string }>(
+        `/sessions/${searchSessionId}/agent/initiate`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            call_context: callContext,
+            businesses: [{ name: business.name ?? 'Business', phone: business.phone }],
+          }),
+        },
+      )
+      const call = result.calls.find((item) => item.call_id && item.status === 'initiated')
+      if (!call?.call_id) {
+        throw new Error(result.calls.find((item) => item.error)?.error || result.message || 'The call could not be started.')
+      }
+      setActiveCall({ id: call.call_id, name: business.name || call.phone, status: null })
+    } catch (error) {
+      setCallError(error instanceof Error ? error.message : 'The call could not be started.')
+      setIsCalling(false)
+    }
+  }
+
+  const signInWithEmail = async (email: string, password: string) => {
+    setAuthBusy(true)
+    setAuthError('')
+    try {
+      const tokens = await apiRequest<{ access_token: string; refresh_token: string }>('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password }),
+      })
+      localStorage.setItem('access_token', tokens.access_token)
+      localStorage.setItem('refresh_token', tokens.refresh_token)
+      await apiRequest('/auth/sync', { method: 'POST' })
+      setSignedIn(true)
+      setPage('home')
+      setModal(null)
+    } catch (error) {
+      localStorage.removeItem('access_token')
+      localStorage.removeItem('refresh_token')
+      setAuthError(error instanceof Error ? error.message : 'Sign in failed.')
+    } finally {
+      setAuthBusy(false)
+    }
+  }
+
+  const signInWithGoogle = async () => {
+    setAuthBusy(true)
+    setAuthError('')
+    try {
+      const result = await apiRequest<{ url: string }>('/auth/google')
+      window.location.assign(result.url)
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'Google sign in is unavailable.')
+      setAuthBusy(false)
+    }
   }
 
   return (
@@ -194,7 +411,7 @@ function App() {
             <div className="call-pill"><span>Calls</span><b>4 free</b></div>
             {(page === 'home' || page === 'signin') && <button className="icon-button" aria-label="Help center" title="Help center" onClick={() => setPage('help')}><LifeBuoy size={17} /></button>}
             <button className="icon-button notification-button" onClick={() => setPage('notifications')}><Bell size={18} /><i /></button>
-            <div className="account-wrap" ref={accountWrapRef}><button className="profile-button" onClick={() => signedIn ? setShowAccountMenu((value) => !value) : setModal('signin')}><span>{signedIn ? 'SK' : <UserRound size={17} />}</span></button>{showAccountMenu && <AccountMenu setPage={setPage} signOut={() => { setSignedIn(false); setShowAccountMenu(false); setModal('signin') }} />}</div>
+            <div className="account-wrap" ref={accountWrapRef}><button className="profile-button" onClick={() => signedIn ? setShowAccountMenu((value) => !value) : setModal('signin')}><span>{signedIn ? 'SK' : <UserRound size={17} />}</span></button>{showAccountMenu && <AccountMenu setPage={setPage} signOut={() => { localStorage.removeItem('access_token'); localStorage.removeItem('refresh_token'); setSignedIn(false); setShowAccountMenu(false); setModal('signin') }} />}</div>
             <button className="theme-toggle" onClick={() => setLightMode((value) => !value)} aria-label="Toggle theme">{lightMode ? <Moon size={17} /> : <Sun size={17} />}</button>
           </div>
         </header>
@@ -202,7 +419,7 @@ function App() {
           const target = event.target
           if (target instanceof Element && target.closest('button')?.textContent?.includes('Help center')) setPage('help')
         }}>
-          {page === 'home' && <Home query={query} setQuery={setQuery} startCall={startCall} isCalling={isCalling} showSuggestions={showSuggestions} setShowSuggestions={setShowSuggestions} searchWrapRef={searchWrapRef} isListening={isListening} micError={micError} toggleListening={toggleListening} onHistory={() => setPage('history')} />}
+          {page === 'home' && <Home query={query} setQuery={setQuery} startCall={startCall} isCalling={isCalling} showSuggestions={showSuggestions} setShowSuggestions={setShowSuggestions} searchWrapRef={searchWrapRef} isListening={isListening} micError={micError} toggleListening={toggleListening} onHistory={() => setPage('history')} businesses={businesses} searchBusy={searchBusy} searchError={searchError} callError={callError} onApproveCall={approveCall} activeCallName={activeCall?.name ?? ''} callStatus={activeCall?.status ?? null} />}
           {page === 'history' && <HistoryPage onHelp={() => setPage('help')} />}
           {page === 'contacts' && <ContactsPage onHelp={() => setPage('help')} onHistory={() => setPage('history')} />}
           {page === 'billing' && <BillingPage onCredits={() => setModal('credits')} onPayment={() => setModal('payment')} onHelp={() => setPage('help')} />}
@@ -212,10 +429,10 @@ function App() {
           {page === 'notifications' && <NotificationsPage />}
           {page === 'approvals' && <ApprovalsPage />}
           {page === 'help' && <HelpCenterPage />}
-          {page === 'signin' && <SignInPage onSignIn={() => { setSignedIn(true); setPage('home') }} />}
+          {page === 'signin' && <SignInPage onSignIn={signInWithEmail} onGoogle={signInWithGoogle} busy={authBusy} error={authError} />}
         </div>
       </main>
-      {modal && <ModalView type={modal} close={() => setModal(null)} onSignIn={() => { setSignedIn(true); setModal(null); setPage('home') }} onStripe={(flow, amount) => void startStripeFlow(flow, amount)} stripeStatus={stripeStatus} stripeBusy={stripeBusy} />}
+      {modal && <ModalView type={modal} close={() => setModal(null)} onSignIn={() => { setModal(null); setPage('signin') }} onStripe={(flow, amount) => void startStripeFlow(flow, amount)} stripeStatus={stripeStatus} stripeBusy={stripeBusy} />}
       {showWelcome && <div className="welcome-screen" onClick={enterEcho}><div className="welcome-orbit orbit-one" /><div className="welcome-orbit orbit-two" /><div className="welcome-mark"><span /></div><div className="welcome-name">echo</div><p>good to have you here</p><button onClick={enterEcho}>Enter quietly <ArrowUpRight size={14} /></button></div>}
     </div>
   )
@@ -225,7 +442,7 @@ function NavItem({ icon, label, active, onClick }: { icon: React.ReactNode; labe
   return <button className={`nav-item ${active ? 'active' : ''}`} onClick={onClick}>{icon}<span>{label}</span>{active && <ChevronRight size={14} />}</button>
 }
 
-function Home({ query, setQuery, startCall, isCalling, showSuggestions, setShowSuggestions, searchWrapRef, isListening, micError, toggleListening, onHistory }: { query: string; setQuery: (value: string) => void; startCall: (text?: string) => void; isCalling: boolean; showSuggestions: boolean; setShowSuggestions: (value: boolean) => void; searchWrapRef: React.RefObject<HTMLDivElement | null>; isListening: boolean; micError: string; toggleListening: () => void; onHistory: () => void }) {
+function Home({ query, setQuery, startCall, isCalling, showSuggestions, setShowSuggestions, searchWrapRef, isListening, micError, toggleListening, onHistory, businesses, searchBusy, searchError, callError, onApproveCall, activeCallName, callStatus }: { query: string; setQuery: (value: string) => void; startCall: (text?: string) => void; isCalling: boolean; showSuggestions: boolean; setShowSuggestions: (value: boolean) => void; searchWrapRef: React.RefObject<HTMLDivElement | null>; isListening: boolean; micError: string; toggleListening: () => void; onHistory: () => void; businesses: Business[]; searchBusy: boolean; searchError: string; callError: string; onApproveCall: (business: Business) => void; activeCallName: string; callStatus: CallStatus | null }) {
   const [showMap, setShowMap] = useState(false)
   const nearbySuggestions = ['Find restaurants near me', 'Show nearby hotels', 'Which company knows this best?', 'Compare places near me']
   return <div className="home-page">
@@ -237,11 +454,15 @@ function Home({ query, setQuery, startCall, isCalling, showSuggestions, setShowS
     <div ref={searchWrapRef} className={`search-wrap ${isCalling ? 'is-calling' : ''} ${isListening ? 'is-listening' : ''}`}>
       <div className="search-glow" />
       <textarea value={query} onFocus={() => setShowSuggestions(true)} onChange={(event) => { setQuery(event.target.value); setShowSuggestions(true) }} placeholder="Ask anything about a business..." rows={1} />
-      <div className="search-tools"><button className={`mic-button ${isListening ? 'recording' : ''}`} onClick={toggleListening} aria-label={isListening ? 'Stop listening' : 'Start voice input'} aria-pressed={isListening}>{isListening ? <CircleStop size={18} /> : <Mic size={18} />}</button><button className="send-button" onClick={() => { setShowSuggestions(false); startCall() }}><Send size={18} /></button></div>
+      <div className="search-tools"><button className={`mic-button ${isListening ? 'recording' : ''}`} onClick={toggleListening} aria-label={isListening ? 'Stop listening' : 'Start voice input'} aria-pressed={isListening}>{isListening ? <CircleStop size={18} /> : <Mic size={18} />}</button><button className="send-button" onClick={() => { setShowSuggestions(false); void startCall() }} disabled={searchBusy} aria-label={searchBusy ? 'Searching' : 'Search businesses'}>{searchBusy ? <Activity size={18} /> : <Send size={18} />}</button></div>
       {(isListening || micError) && <div className={`listening-status ${micError ? 'listening-error' : ''}`} role="status">{isListening && <span className="recording-bars"><i /><i /><i /><i /><i /></span>}{micError || 'Listening · click the microphone to stop'}</div>}
       {query.length > 0 && !isCalling && <div className={`autocomplete ${showSuggestions ? 'autocomplete-open' : 'autocomplete-closed'}`} aria-hidden={!showSuggestions}><div><span>Before Echo calls</span><b>Would you like to add a detail?</b></div><button onClick={() => setQuery(`${query} — for this week`)}>This week</button><button onClick={() => setQuery(`${query} — nearest location`)}>Nearest</button><div className="suggestion-divider" />{nearbySuggestions.map((suggestion) => <button key={suggestion} onClick={() => suggestion.startsWith('Show') ? setShowMap(true) : setQuery(suggestion)}>{suggestion}</button>)}</div>}
     </div>
-    {isCalling ? <LiveCall /> : <>
+    {searchBusy && <div className="backend-progress" role="status"><Activity size={16} /> Searching businesses and preparing call options…</div>}
+    {searchError && <div className="inline-notice backend-error" role="alert">{searchError}</div>}
+    {callError && <div className="inline-notice backend-error" role="alert">{callError}</div>}
+    {businesses.length > 0 && !activeCallName && <section className="business-results"><div className="business-results-heading"><div><span className="mini-label">Review before calling</span><h2>Businesses found</h2><p>Choose one business. Echo will only call after you approve.</p></div></div><div className="business-result-list">{businesses.map((business, index) => <article className="business-result" key={`${business.phone}-${business.name}-${index}`}><div className="business-result-copy"><strong>{business.name || 'Business'}</strong>{business.address && <span>{business.address}</span>}{business.phone && <small><PhoneCall size={13} /> {business.phone}</small>}{business.rating && <small>Rating {business.rating}</small>}</div><button className="primary-button" disabled={!business.phone || isCalling} onClick={() => onApproveCall(business)}><PhoneCall size={15} /> Approve & call</button></article>)}</div></section>}
+    {activeCallName ? <LiveCall businessName={activeCallName} status={callStatus} /> : <>
       <div className="suggestion-grid">{suggestions.map((item) => <button className="suggestion-card" key={item.label} onClick={() => setQuery(item.text)}><img className="suggestion-image" src={item.image} alt="" /><span className="emoji-float">{item.icon}</span><small>{item.label}</small><strong>{item.text}</strong><span className="card-hint">Review first <ArrowUpRight size={14} /></span></button>)}</div>
       {showMap && <NearbyMap close={() => setShowMap(false)} />}
       <div className="activity-heading"><span /><small>Recent activity</small><span /></div>
@@ -259,12 +480,13 @@ function NearbyMap({ close }: { close: () => void }) {
   return <section className="nearby-map-section"><div className="nearby-map-heading"><div><span className="mini-label">Suggestion only</span><h2>Places Echo could call</h2><p>Choose a place first. Echo will wait for your approval before calling.</p></div><button className="quiet-button" onClick={close}><X size={15} /> Close map</button></div><div className="map-layout"><div className="map-canvas"><div className="map-road road-one" /><div className="map-road road-two" /><div className="map-road road-three" />{places.map((place) => <button className={`map-pin ${place.tone}`} style={{ left: place.x, top: place.y }} key={place.name} aria-label={place.name}><span /></button>)}<div className="map-label label-one">Market St</div><div className="map-label label-two">Oak Avenue</div><div className="map-label label-three">Riverside</div></div><div className="place-list">{places.map((place) => <button className="place-row" key={place.name}><span className={`place-dot ${place.tone}`} /><span><strong>{place.name}</strong><small>{place.type}</small></span><ChevronRight size={15} /></button>)}<button className="place-row add-place"><Plus size={15} /><span><strong>Suggest another place</strong><small>Search by neighborhood or name</small></span></button></div></div></section>
 }
 
-function LiveCall() {
-  const steps = ['Reading the request', 'Finding the right number', 'Calling Joe’s Italian Restaurant', 'Listening for your answer']
+function LiveCall({ businessName, status }: { businessName: string; status: CallStatus | null }) {
+  const steps = ['Request approved', 'Business selected', `Calling ${businessName}`, status?.completed ? 'Answer received' : 'Listening for your answer']
   return <section className="live-call">
-    <div className="live-header"><div><span className="live-tag"><span className="live-dot" /> live now</span><h2>echo is on it<span className="blink-caret" /></h2><p>We’ll bring the answer back here in a moment.</p></div><div className="sonar"><i /><i /><i /><PhoneCall size={22} /></div></div>
+    <div className="live-header"><div><span className="live-tag"><span className="live-dot" /> {status?.completed ? 'call complete' : status?.status || 'connecting'}</span><h2>{status?.completed ? 'echo has an answer' : 'echo is on it'}<span className="blink-caret" /></h2><p>{status?.error || (status?.completed ? 'Your call transcript is ready below.' : `Calling ${businessName}. You can follow the live status here.`)}</p></div><div className="sonar"><i /><i /><i /><PhoneCall size={22} /></div></div>
     <div className="agent-track">{steps.map((step, index) => <div className={`agent-step step-${index}`} key={step}><div className="step-icon">{index < 2 ? <Check size={13} /> : index === 2 ? <PhoneCall size={14} /> : <Activity size={14} />}</div><span>{step}</span>{index === 2 && <em>speaking</em>}</div>)}</div>
     <div className="waveform">{Array.from({ length: 42 }).map((_, i) => <i key={i} style={{ animationDelay: `${i * 35}ms`, height: `${12 + ((i * 17) % 27)}px` }} />)}</div>
+    {status?.transcript?.length ? <div className="call-transcript">{status.transcript.map((line, index) => <p key={`${line.role}-${index}`}><strong>{line.role === 'user' ? 'Business' : 'Echo'}:</strong> {line.text}</p>)}</div> : null}
   </section>
 }
 
@@ -351,8 +573,10 @@ function HelpCenterPage() {
   return <PageFrame eyebrow="Here when you need us" title="Help center" description="Find a quick answer or reach the Echo support team."><section className="help-center-grid"><article><LifeBuoy size={18} /><h2>Using Echo</h2><p>Write a clear question, review the details, then send it when you are ready.</p><details><summary>How does a call start?</summary><p>Echo prepares the request first. A call only starts after you submit it.</p></details></article><article><CreditCard size={18} /><h2>Billing and payments</h2><p>Payment methods are updated through Stripe’s secure billing portal.</p><details><summary>Where can I update my card?</summary><p>Open Billing, choose Manage beside your payment method, then continue to Stripe.</p></details></article><article><ShieldCheck size={18} /><h2>Privacy and approvals</h2><p>Echo pauses for decisions that need your permission.</p><details><summary>Can I review my call history?</summary><p>Your recent calls and their outcomes are listed on the Call history page.</p></details></article><a className="help-contact" href="mailto:support@echo.app"><Mail size={17} /><span><strong>Contact support</strong><small>support@echo.app</small></span><ArrowUpRight size={16} /></a></section></PageFrame>
 }
 
-function SignInPage({ onSignIn }: { onSignIn: () => void }) {
-  return <div className="signin-page"><div className="signin-copy"><div className="brand-row"><div className="brand-mark"><span /></div><span className="brand-name">echo</span></div><div className="signin-quote"><span>“</span><h1>The answer is<br /><em>closer</em> than you think.</h1><p>Echo searches, calls, and brings back the details you do not have time to chase.</p></div></div><div className="signin-card"><div className="modal-icon"><UserRound size={22} /></div><div className="modal-kicker">Welcome to echo</div><h2>Sign in to continue</h2><p>Your next answer is closer than it looks.</p><button className="social-button" onClick={onSignIn}><span className="google-g">G</span> Continue with Google</button><button className="social-button" onClick={onSignIn}><span className="apple-mark">●</span> Continue with Apple</button><div className="or-line"><span>or</span></div><label>Email address<input placeholder="you@company.com" /></label><button className="primary-button full" onClick={onSignIn}>Continue <ArrowUpRight size={16} /></button><small className="modal-foot">By continuing, you agree to Echo’s terms and privacy policy.</small></div></div>
+function SignInPage({ onSignIn, onGoogle, busy, error }: { onSignIn: (email: string, password: string) => void; onGoogle: () => void; busy: boolean; error: string }) {
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  return <div className="signin-page"><div className="signin-copy"><div className="brand-row"><div className="brand-mark"><span /></div><span className="brand-name">echo</span></div><div className="signin-quote"><span>“</span><h1>The answer is<br /><em>closer</em> than you think.</h1><p>Echo searches, calls, and brings back the details you do not have time to chase.</p></div></div><form className="signin-card" onSubmit={(event) => { event.preventDefault(); onSignIn(email, password) }}><div className="modal-icon"><UserRound size={22} /></div><div className="modal-kicker">Welcome to echo</div><h2>Sign in to continue</h2><p>Your next answer is closer than it looks.</p><button className="social-button" type="button" onClick={onGoogle} disabled={busy}><span className="google-g">G</span> Continue with Google</button><div className="or-line"><span>or</span></div><label>Email address<input type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@company.com" /></label><label>Password<input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></label>{error && <p className="stripe-status" role="alert">{error}</p>}<button className="primary-button full" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'} <ArrowUpRight size={16} /></button><small className="modal-foot">By continuing, you agree to Echo’s terms and privacy policy.</small></form></div>
 }
 
 function SettingToggle({ title, detail, active }: { title: string; detail: string; active?: boolean }) {

@@ -1,0 +1,133 @@
+.backend-progress,
+.business-results {
+  max-width: 760px;
+  margin: 20px auto;
+}
+
+.backend-progress {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--green, #70ebc2);
+  font-size: 13px;
+}
+
+.backend-progress svg {
+  animation: backend-spin 1.2s linear infinite;
+}
+
+.backend-error {
+  position: relative;
+  right: auto;
+  bottom: auto;
+  max-width: 760px;
+  margin: 14px auto;
+  border-color: rgba(235, 151, 112, .4);
+  color: inherit;
+}
+
+.business-results {
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: rgba(8, 37, 38, .48);
+}
+
+.business-results-heading h2 {
+  margin: 8px 0;
+  font-size: 22px;
+}
+
+.business-results-heading p {
+  margin: 0;
+  color: var(--muted, #8ba9a5);
+  font-size: 13px;
+}
+
+.business-result-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.business-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 15px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: rgba(4, 28, 30, .45);
+}
+
+.business-result-copy {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.business-result-copy strong {
+  overflow-wrap: anywhere;
+}
+
+.business-result-copy span,
+.business-result-copy small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted, #8ba9a5);
+  font-size: 12px;
+}
+
+.business-result .primary-button {
+  min-width: 150px;
+  flex: none;
+}
+
+.call-transcript {
+  max-height: 240px;
+  overflow: auto;
+  margin-top: 20px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(4, 28, 30, .45);
+}
+
+.call-transcript p {
+  margin: 0 0 10px;
+  color: var(--muted, #8ba9a5);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.call-transcript p:last-child {
+  margin-bottom: 0;
+}
+
+.call-transcript strong {
+  color: var(--ink, #e9f7f1);
+}
+
+.light-mode .business-results,
+.light-mode .business-result,
+.light-mode .call-transcript {
+  background: rgba(255, 255, 255, .78);
+}
+
+@keyframes backend-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 600px) {
+  .business-result {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .business-result .primary-button {
+    width: 100%;
+  }
+}
