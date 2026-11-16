@@ -3,6 +3,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { manualCallApi } from '../../api/manualcall'
 import { useManualCallStatus } from './useQuickCallStatus'
+import VoiceField from '../VoiceField'
 
 const DONE = ['completed', 'failed', 'no-answer', 'busy', 'error']
 const ERR = ['failed', 'no-answer', 'busy', 'error']
@@ -131,13 +132,16 @@ export default function ManualCallModal({ onClose }) {
 
           <div className="mc-field">
             <label className="qc-label" htmlFor="mc-context">Call context</label>
-            <textarea
-              id="mc-context"
-              className="qc-textarea mc-context"
-              placeholder="Introduce yourself as calling on my behalf, ask whether they have a two-bedroom unit available from September, and get the monthly rent and the deposit."
-              value={context}
-              onChange={(e) => setContext(e.target.value)}
-            />
+            <VoiceField value={context} onChange={setContext} disabled={submitting}>
+              <textarea
+                id="mc-context"
+                className="qc-textarea mc-context"
+                placeholder="Introduce yourself as calling on my behalf, ask whether they have a two-bedroom unit available from September, and get the monthly rent and the deposit."
+                value={context}
+                onChange={(e) => setContext(e.target.value)}
+                disabled={submitting}
+              />
+            </VoiceField>
             <p className="mc-hint">Every number gets this same context, word for word.</p>
           </div>
 
