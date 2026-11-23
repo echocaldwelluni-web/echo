@@ -12,6 +12,7 @@ from typing import Optional
 
 from app.core.config import settings
 from app.integrations import website_reader
+from app.integrations.claude_research import ClaudeResearch
 from app.integrations.apify_client import TERMINAL, ApifyClient
 from app.repositories import client_repository, session_repository
 from app.services import assistant_service
@@ -86,8 +87,63 @@ def get_crawl_status(supabase, auth_user, session_id: str) -> dict:
 async def _run(supabase, client_id: str, session_id: str, targets: list[dict], summary: dict) -> None:
     if settings.website_reader == "apify":
         await _run_apify(supabase, client_id, session_id, targets, summary)
-    else:
+    elif settings.website_reader == "direct":
         await _run_direct(supabase, client_id, session_id, targets, summary)
+    else:
+        await _run_claude(supabase, client_id, session_id, targets, summary)
+
+
+_CLAUDE_BATCH = 4
+
+
+async def _run_claude(supabase, client_id: str, session_id: str, targets: list[dict], summary: dict) -> None:
+    """Claude fetches and summarizes the sites itself, a few per request, batches in parallel."""
+
+    async def persist():
+        await asyncio.to_thread(
+            session_repository.update_session, supabase, session_id, client_id,
+            {"website_summaries": summary},
+        )
+
+    lock = asyncio.Lock()
+    research = ClaudeResearch()
+
+    async def handle(batch: list[dict]) -> None:
+        try:
+            results = await asyncio.to_thread(research.read_websites, batch)
+        except Exception as exc:
+            logger.error("claude website read failed for %s: %s", session_id, exc)
+            results = [{"url": t["url"], "success": False, "summary": f"(Couldn't read this website: {exc})"} for t in batch]
+        async with lock:
+            for target, r in zip(batch, results):
+                summary["sites"].append({
+                    "business": target["business"],
+                    "url": r.get("url") or target["url"],
+                    "success": bool(r.get("success")),
+                    "summary": r.get("summary") or "",
+                    "crawled_at": _now(),
+                })
+            summary["completed"] = len(summary["sites"])
+            await persist()
+
+    try:
+        if not research.configured:
+            raise RuntimeError("Anthropic isn't configured (set ANTHROPIC_API_KEY).")
+        batches = [targets[i:i + _CLAUDE_BATCH] for i in range(0, len(targets), _CLAUDE_BATCH)]
+        await asyncio.gather(*[handle(b) for b in batches])
+        summary["status"] = "done"
+        summary["finished_at"] = _now()
+        await persist()
+    except Exception as exc:
+        logger.error("website read failed for session %s: %s", session_id, exc)
+        summary["status"] = "error"
+        summary["error"] = str(exc)
+        try:
+            await persist()
+        except Exception:
+            pass
+    finally:
+        _active.discard(session_id)
 
 
 async def _run_direct(supabase, client_id: str, session_id: str, targets: list[dict], summary: dict) -> None:

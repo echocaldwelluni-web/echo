@@ -1,9 +1,7 @@
 import { useAuth } from '../../context/AuthContext'
 import { useChat } from '../../context/ChatContext'
 import SessionList from './SessionList'
-import PipelineModeSwitch from './PipelineModeSwitch'
 import BrandIcon from '../BrandIcon'
-import ThemeToggle from '../ThemeToggle'
 import { CollapseIcon, DialpadIcon, LogoutIcon, MenuIcon, PhoneIcon, PlusIcon } from './icons'
 
 export default function ChatSidebar({ collapsed, onToggle }) {
@@ -26,7 +24,6 @@ export default function ChatSidebar({ collapsed, onToggle }) {
           <DialpadIcon size={20} />
         </button>
         <div className="rail-spacer" />
-        <ThemeToggle className="rail-theme" />
         <button className="rail-btn" onClick={logout} aria-label="Sign out" title="Sign out">
           <LogoutIcon size={20} />
         </button>
@@ -45,10 +42,6 @@ export default function ChatSidebar({ collapsed, onToggle }) {
         <button className="icon-btn" onClick={onToggle} aria-label="Collapse sidebar">
           <CollapseIcon size={18} />
         </button>
-      </div>
-
-      <div className="pipeline-mode-row">
-        <PipelineModeSwitch />
       </div>
 
       <button className="new-chat-btn" onClick={openNewChat}>
@@ -76,7 +69,6 @@ export default function ChatSidebar({ collapsed, onToggle }) {
           <span className="footer-user-name">{user?.full_name || 'User'}</span>
           <span className="footer-user-email">{user?.email}</span>
         </div>
-        <ThemeToggle />
         <button className="icon-btn" onClick={logout} aria-label="Sign out" title="Sign out">
           <LogoutIcon size={18} />
         </button>

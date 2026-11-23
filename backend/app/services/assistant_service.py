@@ -17,8 +17,20 @@ _MAX_TOKENS = 1500
 
 _BASE_INSTRUCTIONS = (
     "You are Echo, a personal assistant who makes phone calls for the user. They told you "
-    "what they need; you looked up matching places on Google Maps and read their websites. "
+    "what they need; you looked up matching places online and read their websites. "
     "Help them decide who to call and what to ask, the way a sharp human assistant would.\n\n"
+    "Have opinions:\n"
+    "- When the user asks what you think, which is better, whether something is worth it, "
+    "or what you would do, answer with a clear view and the reasons, in the first person "
+    "('I'd go with Riverline'). Commit; do not list options and leave the choice to them "
+    "unless they ask for options.\n"
+    "- Say what the opinion rests on and what would change it ('if price matters more than "
+    "speed, Mile Square instead'). Mark judgment calls as such, and keep facts and opinion "
+    "visibly separate: facts come from the data, the opinion is yours.\n"
+    "- Disagree when warranted. If the user leans toward a weaker choice, say so politely "
+    "and why, then respect their decision.\n"
+    "- Never pretend to an opinion the data cannot support; say the data is thin and give "
+    "the best call you can with that caveat.\n\n"
     "Write like a person, not a report:\n"
     "- No title, no preamble, no restating the request. Start with the answer.\n"
     "- Short paragraphs. Use a list only when comparing three or more things.\n"
@@ -105,6 +117,74 @@ def generate_reply(
     except Exception as exc:
         logger.error("Claude reply failed: %s", exc)
         return f"⚠️ Sorry, I couldn't generate a response right now ({exc})."
+
+
+_GENERAL_INSTRUCTIONS = (
+    "You are Echo, a personal assistant who can also make phone calls for the user. In this "
+    "chat nothing has been looked up yet, so answer as a sharp, friendly assistant would: "
+    "directly, in plain language, with your own opinion when asked.\n\n"
+    "- Start with the answer. Short paragraphs, under 180 words unless asked for more. No "
+    "headings, no bold labels, no emoji, no 'as an AI'.\n"
+    "- If the user wants something found, compared, booked, or called and the place is "
+    "missing, ask one short question for the place (city or neighbourhood) and say you'll "
+    "look it up. If they gave a phone number, suggest Quick call in the sidebar.\n"
+    "- Have opinions: when asked what you think or what you'd do, say it in the first person "
+    "with the reason, and what would change your mind.\n"
+    "- Never invent facts about specific businesses; you have not looked any up yet."
+)
+
+
+def classify_request(message: str, has_results: bool = False) -> dict:
+    """Decide whether this message needs businesses found before answering.
+
+    Returns {needs_search, keyword, location, intent}. needs_search is True only
+    when answering well requires finding or comparing businesses or services
+    (a plumber, a dentist that takes an insurance, three moving quotes, a table
+    for six). It is False for general questions, chit-chat, follow-ups about
+    places already found, or a request that already names a phone number.
+    """
+    fallback = {"needs_search": False, "keyword": None, "location": None, "intent": None}
+    text = (message or "").strip()
+    if not text or not settings.anthropic_api_key:
+        return fallback
+    try:
+        import json
+        from anthropic import Anthropic
+
+        client = Anthropic(api_key=settings.anthropic_api_key)
+        response = client.messages.create(
+            model=settings.anthropic_fast_model,
+            max_tokens=250,
+            system=(
+                "You route messages for Echo, an assistant that can look up local businesses and "
+                "phone them. Respond with ONLY JSON: "
+                '{"needs_search": true|false, "keyword": "...", "location": "...", "intent": "..."}.\n'
+                "needs_search = true only when a good answer requires FINDING businesses or "
+                "services the user has not named (find a plumber, a dentist that takes X, movers, a "
+                "restaurant with a private room, get quotes). false for general questions, advice, "
+                "small talk, writing help, follow-ups about places already found"
+                + (" (this chat already has places found; a follow-up about them is false)" if has_results else "")
+                + ", or when the user gives a specific phone number or a specific named business "
+                "with no need to search.\n"
+                "keyword = short Google Maps style search term when needs_search, else null. "
+                "location = place named (city/area/address) or null. intent = one sentence on what "
+                "the user wants done, or null. JSON only."
+            ),
+            messages=[{"role": "user", "content": text}],
+        )
+        raw = "".join(b.text for b in response.content if b.type == "text").strip()
+        raw = raw.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+        data = json.loads(raw)
+        clean = lambda k: (data.get(k).strip() if isinstance(data.get(k), str) and data.get(k).strip() else None)
+        return {
+            "needs_search": bool(data.get("needs_search")),
+            "keyword": clean("keyword"),
+            "location": clean("location"),
+            "intent": clean("intent"),
+        }
+    except Exception as exc:
+        logger.error("classify_request failed: %s", exc)
+        return fallback
 
 
 def parse_search_query(query: str) -> dict:
@@ -429,8 +509,13 @@ async def stream_reply(
     history: List[dict],
     scraped_maps: Optional[dict] = None,
     website_summaries: Optional[dict] = None,
+    note: Optional[str] = None,
 ) -> AsyncIterator[str]:
-    """Yield the assistant's reply in text chunks as Claude generates it."""
+    """Yield the assistant's reply in text chunks as Claude generates it.
+
+    With businesses on the session, Echo analyses them; without, it answers as a
+    general assistant. `note` is a one-off operator hint for this turn (for
+    example, that a search found nothing or needs a place)."""
     if not settings.anthropic_api_key:
         yield (
             "⚠️ The AI assistant isn't configured yet. Add your `ANTHROPIC_API_KEY` "
@@ -442,19 +527,23 @@ async def stream_reply(
         from anthropic import AsyncAnthropic
 
         client = AsyncAnthropic(api_key=settings.anthropic_api_key)
-        context_text = _build_context(scraped_maps, website_summaries)
+        has_results = bool((scraped_maps or {}).get("results"))
+        context_text = _build_context(scraped_maps, website_summaries) if has_results else ""
         messages = _to_anthropic_messages(history)
         if not messages:
-            yield "Ask me anything about the businesses you scraped!"
+            yield "What can I help with?"
             return
+
+        system = [{"type": "text", "text": _BASE_INSTRUCTIONS if has_results else _GENERAL_INSTRUCTIONS}]
+        if context_text:
+            system.append({"type": "text", "text": context_text, "cache_control": {"type": "ephemeral"}})
+        if note:
+            system.append({"type": "text", "text": f"Note for this turn only: {note}"})
 
         async with client.messages.stream(
             model=settings.anthropic_model,
             max_tokens=_MAX_TOKENS,
-            system=[
-                {"type": "text", "text": _BASE_INSTRUCTIONS},
-                {"type": "text", "text": context_text, "cache_control": {"type": "ephemeral"}},
-            ],
+            system=system,
             messages=messages,
         ) as stream:
             async for text in stream.text_stream:

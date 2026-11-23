@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { sessionsApi } from '../api/sessions'
-import { searchApi, resolveLocation } from '../api/search'
+import { resolveLocation } from '../api/search'
 
 const ChatContext = createContext(null)
 
@@ -22,6 +22,7 @@ export function ChatProvider({ children }) {
   const [loadingMessages, setLoadingMessages] = useState(false)
   const [sending, setSending] = useState(false)
   const [quickCallOpen, setQuickCallOpen] = useState(false)
+  const [agentOpen, setAgentOpen] = useState(false)
   const [manualCallOpen, setManualCallOpen] = useState(false)
   // One-shot suggested text for the composer (used by Assisted-mode auto-prefill).
   const [draftMessage, setDraftMessage] = useState('')
@@ -41,6 +42,7 @@ export function ChatProvider({ children }) {
     setActiveId(id)
     setMessages([])
     setActiveMeta(null)
+    setAgentOpen(false)
     setLoadingMessages(true)
     try {
       const detail = await sessionsApi.get(id)
@@ -73,17 +75,17 @@ export function ChatProvider({ children }) {
     })
   }
 
-  // Send a message and stream the assistant's reply token-by-token.
+  // Send a message and stream the reply. The backend decides whether the
+  // message needs businesses found first; if so, progress events arrive
+  // before the reply and the places panel fills in when it is done.
   const sendMessage = useCallback(async (content) => {
     const text = content.trim()
     if (!text || sending) return
 
-    // Client-side guard: block once the per-chat question limit is hit.
     const userCount = messages.filter((m) => m.role === 'user').length
     if (userCount >= MAX_QUESTIONS) return
 
     const now = new Date().toISOString()
-    // Add the user message + an empty assistant placeholder to stream into.
     setMessages((prev) => [
       ...prev,
       { role: 'user', content: text, created_at: now },
@@ -100,67 +102,15 @@ export function ChatProvider({ children }) {
         setSessions((prev) => [created, ...prev])
       }
 
-      await sessionsApi.sendMessageStream(sessionId, text, (event) => {
-        if (event.type === 'status') {
-          setLastAssistant((c) => (c ? c : `_${event.text}_`))
-        } else if (event.type === 'delta') {
-          setLastAssistant((c) => (c.startsWith('_') && c.endsWith('_') ? event.text : c + event.text))
-        } else if (event.type === 'limit') {
-          setLastAssistant(() => event.message)
-        } else if (event.type === 'error') {
-          setLastAssistant((c) => c || `⚠️ ${event.message}`)
-        } else if (event.type === 'done' && event.session) {
-          setSessions((prev) => [event.session, ...prev.filter((s) => s.id !== event.session.id)])
-        }
-      })
-    } catch (err) {
-      setLastAssistant((c) => c || `⚠️ ${err.message || 'Failed to send message.'}`)
-    } finally {
-      setSending(false)
-    }
-  }, [activeId, sending, messages])
-
-  // First message of a new chat: parse it, scrape matching businesses, then
-  // stream the assistant's analysis. Uses the user's location if none is named.
-  const startSearch = useCallback(async (query) => {
-    const text = query.trim()
-    if (!text || sending) return
-
-    const now = new Date().toISOString()
-    setMessages([
-      { role: 'user', content: text, created_at: now },
-      { role: 'assistant', content: '🔎 Finding matching businesses…', created_at: now },
-    ])
-    setSending(true)
-
-    try {
-      const coords = await resolveLocation()  // live fix, else the one remembered at sign-in
-      const res = await searchApi.run({ query: text, lat: coords?.lat, lng: coords?.lng })
-
-      if (res.needs_location) {
-        setLastAssistant(() =>
-          "I couldn't detect your location. Please allow location access, or include a place " +
-          'in your request — e.g. “plumbers in Brooklyn”.')
-        setSending(false)
-        return
-      }
-
-      const sessionId = res.session_id
-      setActiveId(sessionId)
-      setActiveMeta({ keyword: res.keyword, location: res.location, result_count: res.result_count, results: [] })
-      sessionsApi.get(sessionId).then((d) => setActiveMeta(metaFrom(d.scraped_maps))).catch(() => {})
-      setSessions((prev) => [
-        { id: sessionId, session_name: res.session_name, status: 'active' },
-        ...prev.filter((s) => s.id !== sessionId),
-      ])
-
-      // Scrape is done + saved server-side. The backend now reads the websites
-      // (reporting progress) and then streams an analysis that includes them.
-      setLastAssistant(() => `_Found ${res.result_count} ${res.result_count === 1 ? 'place' : 'places'}. Reading their websites…_`)
+      const coords = await resolveLocation() // only used if the message needs a search
+      let searched = false
       let streamed = false
       await sessionsApi.sendMessageStream(sessionId, text, (event) => {
         if (event.type === 'status') {
           if (!streamed) setLastAssistant(() => `_${event.text}_`)
+        } else if (event.type === 'places') {
+          searched = true
+          setActiveMeta({ keyword: event.keyword, location: event.location, result_count: event.count, results: [] })
         } else if (event.type === 'delta') {
           if (!streamed) {
             streamed = true
@@ -171,17 +121,23 @@ export function ChatProvider({ children }) {
         } else if (event.type === 'limit') {
           setLastAssistant(() => event.message)
         } else if (event.type === 'error') {
-          setLastAssistant((c) => c || `⚠️ ${event.message}`)
+          setLastAssistant((c) => (c && !c.startsWith('_') ? c : `⚠️ ${event.message}`))
         } else if (event.type === 'done' && event.session) {
           setSessions((prev) => [event.session, ...prev.filter((s) => s.id !== event.session.id)])
         }
-      })
+      }, coords)
+      if (searched) {
+        sessionsApi.get(sessionId).then((d) => setActiveMeta(metaFrom(d.scraped_maps))).catch(() => {})
+      }
     } catch (err) {
-      setLastAssistant((c) => (c && !c.startsWith('🔎') && !c.startsWith('_') ? c : `⚠️ ${err.message || 'Search failed.'}`))
+      setLastAssistant((c) => (c && !c.startsWith('_') ? c : `⚠️ ${err.message || 'Failed to send message.'}`))
     } finally {
       setSending(false)
     }
-  }, [sending])
+  }, [activeId, sending, messages])
+
+  // A brand-new chat goes through the same path; kept as a name for callers.
+  const startSearch = sendMessage
 
   // Summarize/verify the outcomes of the agent's calls, streamed into the chat.
   const summarizeCalls = useCallback(async (sessionId) => {
@@ -236,6 +192,9 @@ export function ChatProvider({ children }) {
     questionsUsed,
     maxQuestions: MAX_QUESTIONS,
     limitReached,
+    agentOpen,
+    openAgent: () => setAgentOpen(true),
+    closeAgent: () => setAgentOpen(false),
     quickCallOpen,
     openQuickCall: () => setQuickCallOpen(true),
     closeQuickCall: () => setQuickCallOpen(false),

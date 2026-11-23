@@ -30,19 +30,26 @@ class Settings(BaseSettings):
         validation_alias="APIFY_WEBSITE_ACTOR",
     )
 
-    # Google Places API (New) — instant business lookup. When set, it replaces the
-    # Apify Maps scraper for searches (Apify stays as the fallback).
+    # Who finds the businesses: "claude" (web search through the Claude API, the
+    # default), "places" (Google Places API) or "apify" (hosted Maps scraper).
+    research_provider: str = Field(default="claude", validation_alias="RESEARCH_PROVIDER")
+
+    # Google Places API (New) — used when RESEARCH_PROVIDER=places.
     google_places_api_key: Optional[str] = Field(default=None, validation_alias="GOOGLE_PLACES_API_KEY")
 
-    # How business websites are read: "direct" fetches each site straight from
-    # the backend in parallel (seconds); "apify" uses the hosted crawler (slower).
-    website_reader: str = Field(default="direct", validation_alias="WEBSITE_READER")
+    # How business websites are read: "claude" (web fetch through the Claude API,
+    # the default), "direct" (fetched by the backend) or "apify" (hosted crawler).
+    website_reader: str = Field(default="claude", validation_alias="WEBSITE_READER")
 
     # Anthropic (Claude) — powers the in-chat business-analysis assistant.
     anthropic_api_key: Optional[str] = Field(default=None, validation_alias="ANTHROPIC_API_KEY")
     anthropic_model: str = Field(default="claude-sonnet-4-6", validation_alias="ANTHROPIC_MODEL")
     # Small, fast model for request parsing and per-website summaries.
     anthropic_fast_model: str = Field(default="claude-haiku-4-5-20251001", validation_alias="ANTHROPIC_FAST_MODEL")
+    # Model that does the web research (business lookup, website reading), and how
+    # hard it works per request: low = fewer searches and faster answers.
+    anthropic_research_model: str = Field(default="claude-opus-5-5", validation_alias="ANTHROPIC_RESEARCH_MODEL")
+    anthropic_research_effort: str = Field(default="low", validation_alias="ANTHROPIC_RESEARCH_EFFORT")
 
     # Bland AI — outbound voice-calling agent (provides the from-number itself).
     bland_api_key: Optional[str] = Field(default=None, validation_alias="BLAND_API_KEY")

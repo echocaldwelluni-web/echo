@@ -113,6 +113,10 @@ function CardForm({ onSuccess, onClose }) {
       return
     }
     if (setupIntent && setupIntent.status === 'succeeded') {
+      const pmId = typeof setupIntent.payment_method === 'string' ? setupIntent.payment_method : setupIntent.payment_method?.id
+      if (pmId) {
+        try { await billingApi.setDefault(pmId) } catch { /* the card is saved either way */ }
+      }
       onSuccess()
     } else {
       setError('Card setup did not complete. Please try again.')

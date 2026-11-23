@@ -251,7 +251,7 @@ async def stream_message(
     async def event_stream():
         try:
             async for event in session_service.stream_message(
-                supabase, current_user, session_id, body.content
+                supabase, current_user, session_id, body.content, lat=body.lat, lng=body.lng
             ):
                 yield f"data: {json.dumps(event)}\n\n"
         except Exception as exc:

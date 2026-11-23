@@ -26,7 +26,7 @@ MAX_USER_MESSAGES = 10
 # The first reply of a chat waits up to this long for the website crawl, so the
 # analysis can use what the websites say. After that it answers with whatever
 # has finished and says the rest is still being read.
-FIRST_REPLY_CRAWL_WAIT_S = 30
+FIRST_REPLY_CRAWL_WAIT_S = 60
 _CRAWL_POLL_S = 1
 LIMIT_MESSAGE = (
     "⚠️ You've reached the 10-question limit for this chat. "
@@ -117,13 +117,23 @@ def send_message(supabase, auth_user, session_id: str, content: str) -> SendMess
     )
 
 
-async def stream_message(supabase, auth_user, session_id: str, content: str) -> AsyncIterator[dict]:
+async def stream_message(
+    supabase, auth_user, session_id: str, content: str, lat=None, lng=None
+) -> AsyncIterator[dict]:
     """Stream an assistant reply as SSE-ready event dicts.
 
-    Yields {type:'limit'|'delta'|'done'|'error', ...}. Enforces the per-chat
-    question limit, persists the user message before streaming, and saves the
-    assistant message once the stream completes.
+    Yields {type:'limit'|'status'|'places'|'delta'|'done'|'error', ...}. Enforces
+    the per-chat question limit, persists the user message before streaming,
+    and saves the assistant message once the stream completes.
+
+    If the chat has no businesses yet, the message is classified first. When it
+    needs businesses found (a plumber, a dentist that takes X), the search and
+    the website reading run here, with progress events, before the reply. Any
+    other message is answered like a normal assistant would.
     """
+    from app.services import website_service
+    from app.services.scrape_service import ScrapeService
+
     client_id = _client_id(supabase, auth_user)
     row = await asyncio.to_thread(session_repository.get_session, supabase, session_id, client_id)
     if not row:
@@ -145,8 +155,60 @@ async def stream_message(supabase, auth_user, session_id: str, content: str) -> 
         fields["session_name"] = _derive_title(content)
     await asyncio.to_thread(session_repository.update_session, supabase, session_id, client_id, fields)
 
-    # First message: let the website crawl catch up so the analysis includes it.
-    if was_empty:
+    note = None
+    just_searched = False
+    has_results = bool((row.get("scraped_maps") or {}).get("results"))
+
+    if not has_results:
+        cls = await asyncio.to_thread(assistant_service.classify_request, content, False)
+        if cls["needs_search"]:
+            keyword = cls["keyword"] or content.strip()[:80]
+            location = cls["location"]
+            if not location and (lat is None or lng is None):
+                note = (
+                    f"The user wants you to find: {keyword}. No place was given and their location "
+                    "is unknown. Ask where to look, in one short question, and say you'll look it up."
+                )
+            else:
+                where = location or "near you"
+                yield {"type": "status", "text": f"Looking for {keyword} {('in ' + location) if location else 'near you'}…"}
+                try:
+                    results = await ScrapeService().run_search_scrape(
+                        keyword=keyword, location=location, lat=lat, lng=lng
+                    )
+                except Exception as exc:
+                    results = []
+                    note = f"You tried to look up '{keyword}' {where} but the lookup failed ({exc}). Say so briefly and suggest trying again or naming a place."
+                if results:
+                    scraped_maps = {
+                        "keyword": keyword,
+                        "location": location,
+                        "intent": cls["intent"],
+                        "lat": lat,
+                        "lng": lng,
+                        "result_count": len(results),
+                        "results": results,
+                        "query": content,
+                        "scraped_at": _now(),
+                    }
+                    row = await asyncio.to_thread(
+                        session_repository.update_session, supabase, session_id, client_id,
+                        {"scraped_maps": scraped_maps, "updated_at": _now()},
+                    ) or {**row, "scraped_maps": scraped_maps}
+                    yield {"type": "places", "count": len(results), "keyword": keyword, "location": location}
+                    try:
+                        await website_service.start_crawl(supabase, auth_user, session_id)
+                        fresh = await asyncio.to_thread(session_repository.get_session, supabase, session_id, client_id)
+                        if fresh:
+                            row = fresh
+                    except Exception as exc:
+                        logger.error("crawl start failed after search for %s: %s", session_id, exc)
+                    just_searched = True
+                elif note is None:
+                    note = f"You looked for '{keyword}' {where} and found nothing with a phone number. Say so plainly and ask whether to widen the area or change the search."
+
+    # Let the website reading catch up so the analysis includes it.
+    if just_searched or (was_empty and has_results):
         async for status in _await_crawl(supabase, session_id, client_id, row):
             if isinstance(status, dict) and status.get("_row"):
                 row = status["_row"]
@@ -159,6 +221,7 @@ async def stream_message(supabase, auth_user, session_id: str, content: str) -> 
         history,
         scraped_maps=row.get("scraped_maps"),
         website_summaries=row.get("website_summaries"),
+        note=note,
     ):
         chunks.append(piece)
         yield {"type": "delta", "text": piece}
@@ -169,7 +232,8 @@ async def stream_message(supabase, auth_user, session_id: str, content: str) -> 
         {"chat_history": history, "updated_at": _now()},
     )
     # Prepare the call context now so Agent mode opens without waiting.
-    _schedule_context_refresh(supabase, session_id, client_id, history)
+    if (row.get("scraped_maps") or {}).get("results"):
+        _schedule_context_refresh(supabase, session_id, client_id, history)
     yield {"type": "done", "session": _to_summary(updated or row).model_dump(mode="json")}
 
 
