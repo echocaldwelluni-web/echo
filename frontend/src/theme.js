@@ -40,16 +40,51 @@ export function applyTheme(theme, { persist = true } = {}) {
   listeners.forEach((fn) => fn(theme))
 }
 
+/** 'light' | 'dark' | 'system' (nothing stored, follow the OS). */
+export function getPreference() {
+  return getStoredTheme() || 'system'
+}
+
+export function setPreference(pref) {
+  if (pref === 'system') {
+    try {
+      localStorage.removeItem(KEY)
+    } catch {
+      /* storage unavailable */
+    }
+    applyTheme(getTheme(), { persist: false })
+    return
+  }
+  applyTheme(pref)
+}
+
+// Follow OS changes while no explicit choice is stored.
+if (typeof window !== 'undefined' && window.matchMedia) {
+  try {
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+      if (!getStoredTheme()) applyTheme(getTheme(), { persist: false })
+    })
+  } catch {
+    /* older browsers */
+  }
+}
+
 export function useTheme() {
   const [theme, setLocal] = useState(getTheme)
+  const [preference, setPrefLocal] = useState(getPreference)
 
   useEffect(() => {
-    listeners.add(setLocal)
-    return () => listeners.delete(setLocal)
+    const fn = (t) => {
+      setLocal(t)
+      setPrefLocal(getPreference())
+    }
+    listeners.add(fn)
+    return () => listeners.delete(fn)
   }, [])
 
   const setTheme = useCallback((t) => applyTheme(t), [])
   const toggle = useCallback(() => applyTheme(theme === 'dark' ? 'light' : 'dark'), [theme])
+  const choose = useCallback((pref) => setPreference(pref), [])
 
-  return { theme, isDark: theme === 'dark', setTheme, toggle }
+  return { theme, preference, isDark: theme === 'dark', setTheme, toggle, choose }
 }

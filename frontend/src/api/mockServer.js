@@ -9,6 +9,7 @@ const now = () => new Date().toISOString()
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 
 // ── fixtures ────────────────────────────────────────────────────────────
+let mockCard = { id: 'pm_mock', brand: 'visa', last4: '4242', exp_month: 12, exp_year: 2030, name: 'Alex Rivera' }
 let profile = {
   first_name: 'Alex',
   last_name: 'Rivera',
@@ -117,7 +118,20 @@ export async function mockRequest(method, path, body) {
     return { needs_location: false, session_id: id, session_name: query.slice(0, 60) || 'New chat', keyword, location: 'near you', result_count: DENTISTS.length }
   }
   if (method === 'GET' && path === '/api/v1/billing/status') {
-    return { has_payment_method: true }
+    return { has_payment_method: !!mockCard, card: mockCard }
+  }
+  if (method === 'POST' && path === '/api/v1/billing/default') {
+    mockCard = { id: body?.payment_method_id || 'pm_mock', brand: 'visa', last4: '4242', exp_month: 12, exp_year: 2030, name: 'Alex Rivera' }
+    return { has_payment_method: true, card: mockCard }
+  }
+  if (method === 'PATCH' && path === '/api/v1/billing/card') {
+    if (!mockCard) throw new Error('No card on file.')
+    mockCard = { ...mockCard, name: body?.name ?? mockCard.name, exp_month: body?.exp_month ?? mockCard.exp_month, exp_year: body?.exp_year ?? mockCard.exp_year }
+    return { has_payment_method: true, card: mockCard }
+  }
+  if (method === 'DELETE' && path === '/api/v1/billing/card') {
+    mockCard = null
+    return { has_payment_method: false, card: null }
   }
 
   if (method === 'POST' && path === '/api/v1/scrape') {
@@ -274,18 +288,24 @@ export async function mockPostStream(path, body, onEvent) {
   s.chat_history.push({ role: 'user', content: userMsg, created_at: now() })
   await wait(400)
 
-  if (s._firstReply) {
-    s._firstReply = false
-    const total = s.website_summaries?.total || 3
-    for (let done = 0; done <= total; done++) {
-      onEvent({ type: 'status', text: `Found ${DENTISTS.length} places. Reading their websites… ${done} of ${total} done.` })
-      if (s.website_summaries) s.website_summaries.completed = done
-      await wait(700)
+  const hasPlaces = (s.scraped_maps?.results || []).length > 0
+  const wantsSearch = /\b(find|near me|nearby|dentist|plumber|restaurant|movers?|quotes?|book|who can)\b/i.test(userMsg)
+  if (!hasPlaces && wantsSearch) {
+    const keyword = userMsg.replace(/^(can you |please )?(find|look for|get|search for)( me)?( an?| some| the)?\s*/i, '').replace(/\s+(near me|nearby|around here).*$/i, '').split(/\s+/).slice(0, 4).join(' ') || 'places'
+    onEvent({ type: 'status', text: `Looking for ${keyword} near you…` })
+    await wait(900)
+    s.scraped_maps = { keyword, location: null, intent: userMsg, result_count: DENTISTS.length, results: DENTISTS, scraped_at: now() }
+    s.website_summaries = { status: 'running', total: 3, completed: 0, sites: [] }
+    onEvent({ type: 'places', count: DENTISTS.length, keyword: s.scraped_maps.keyword, location: null })
+    for (let done = 0; done <= 3; done++) {
+      onEvent({ type: 'status', text: `Found ${DENTISTS.length} places. Reading their websites… ${done} of 3 done.` })
+      s.website_summaries.completed = done
+      await wait(600)
     }
-    if (s.website_summaries) { s.website_summaries.status = 'done'; s.website_summaries.finished_at = now() }
+    s.website_summaries.status = 'done'; s.website_summaries.finished_at = now()
   }
 
-  const reply = cannedReply(userMsg)
+  const reply = (s.scraped_maps?.results || []).length ? cannedReply(userMsg) : plainReply(userMsg)
   let acc = ''
   const words = reply.split(' ')
   for (const w of words) {
@@ -296,6 +316,11 @@ export async function mockPostStream(path, body, onEvent) {
   s.chat_history.push({ role: 'assistant', content: reply, created_at: now() })
   s.updated_at = now()
   onEvent({ type: 'done', session: summaryOf(s) })
+}
+
+function plainReply(msg) {
+  if (/^(hi|hello|hey)\b/i.test(msg)) return "Hi! I'm Echo. I can answer questions, help you think something through, or find places and call them for you. What do you need?"
+  return `Happy to help with that. Here's my take: ${msg.length > 60 ? 'it depends on what matters most to you, and I\'d lean towards the simpler option.' : 'I\'d keep it simple and go with the straightforward choice.'} If you want me to find a business or make a call, just say what and where.`
 }
 
 function cannedReply(userText) {

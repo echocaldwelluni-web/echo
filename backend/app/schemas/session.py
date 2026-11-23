@@ -49,6 +49,9 @@ class RenameSessionRequest(BaseModel):
 
 class SendMessageRequest(BaseModel):
     content: str = Field(..., min_length=1, max_length=8000)
+    # Where the user is, used only if this message turns out to need a search.
+    lat: Optional[float] = None
+    lng: Optional[float] = None
 
 
 

@@ -10,6 +10,7 @@ from typing import Any, Optional
 
 from app.core.config import settings
 from app.integrations.apify_client import TERMINAL, ApifyClient
+from app.integrations.claude_research import ClaudeResearch
 from app.integrations.google_places import GooglePlacesClient
 from app.schemas.scrape import ScrapeRequest, ScrapeStatusResponse
 
@@ -69,7 +70,17 @@ class ScrapeService:
         """
         limit = max(1, min(limit, MAX_RESULTS))
 
-        if self.places.configured:
+        if settings.research_provider == "claude":
+            research = ClaudeResearch()
+            if not research.configured:
+                raise ValueError("Set ANTHROPIC_API_KEY so Claude can look up businesses.")
+            if not location and (lat is None or lng is None):
+                raise ValueError("A location is required (none in the request and no coordinates).")
+            return await asyncio.to_thread(
+                research.find_businesses, keyword, location=location, lat=lat, lng=lng, limit=limit
+            )
+
+        if settings.research_provider == "places" and self.places.configured:
             if not location and (lat is None or lng is None):
                 raise ValueError("A location is required (none in the request and no coordinates).")
             return await self.places.search(keyword, location=location, lat=lat, lng=lng, limit=limit)

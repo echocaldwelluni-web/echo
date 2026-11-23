@@ -32,7 +32,7 @@ export default function MessageList() {
     <div className="msg-list">
       <div className="msg-list-inner">
         {messages.map((message, i) => (
-          <MessageBubble key={i} message={message} />
+          <MessageBubble key={i} message={message} isLatest={i === messages.length - 1} />
         ))}
         {sending && !lastIsStreaming(messages) && (
           <div className="msg msg--echo">

@@ -14,8 +14,8 @@ export const sessionsApi = {
   rename: (id, sessionName) => apiClient.patch(`${BASE}/${id}`, { session_name: sessionName }),
   remove: (id) => apiClient.del(`${BASE}/${id}`),
   sendMessage: (id, content) => apiClient.post(`${BASE}/${id}/messages`, { content }),
-  sendMessageStream: (id, content, onEvent) =>
-    apiClient.postStream(`${BASE}/${id}/messages/stream`, { content }, onEvent),
+  sendMessageStream: (id, content, onEvent, coords) =>
+    apiClient.postStream(`${BASE}/${id}/messages/stream`, { content, lat: coords?.lat ?? null, lng: coords?.lng ?? null }, onEvent),
   startWebsiteCrawl: (id) => apiClient.post(`${BASE}/${id}/crawl-websites`, {}),
   websiteCrawlStatus: (id) => apiClient.get(`${BASE}/${id}/crawl-websites`),
   getAgentData: (id, { regenerate = false } = {}) =>
