@@ -17,6 +17,8 @@ from app.schemas.session import (
     SessionSummary,
 )
 from app.schemas.agent import (
+    StopCallsRequest,
+    StopCallsResponse,
     AgentData,
     AgentInitiateRequest,
     AgentInitiateResponse,
@@ -24,7 +26,7 @@ from app.schemas.agent import (
     AgentTestCallResponse,
     CallStatusResponse,
 )
-from app.services import agent_service, session_service, website_service
+from app.services import agent_service, session_service
 
 logger = logging.getLogger(__name__)
 
@@ -217,26 +219,23 @@ async def agent_call_status(
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc))
 
 
-@router.post("/{session_id}/crawl-websites")
-async def start_website_crawl(session_id: str, current_user=Depends(get_current_user)):
-    """Start crawling the businesses' websites for this session (async)."""
+@router.post("/{session_id}/agent/stop-calls", response_model=StopCallsResponse)
+async def agent_stop_calls(
+    session_id: str,
+    body: StopCallsRequest,
+    current_user=Depends(get_current_user),
+):
+    """Hang up one or more of this chat's calls."""
     supabase = _require_supabase()
     try:
-        return await website_service.start_crawl(supabase, current_user, session_id)
+        return await agent_service.stop_calls(supabase, current_user, session_id, body.call_ids)
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
-
-
-@router.get("/{session_id}/crawl-websites")
-async def get_website_crawl(session_id: str, current_user=Depends(get_current_user)):
-    """Poll website-crawl progress + results (from website_summaries)."""
-    supabase = _require_supabase()
-    try:
-        return await asyncio.to_thread(
-            website_service.get_crawl_status, supabase, current_user, session_id
-        )
-    except LookupError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    except Exception as exc:
+        logger.error("stop calls failed for %s: %s", session_id, exc)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc))
 
 
 @router.post("/{session_id}/messages/stream")

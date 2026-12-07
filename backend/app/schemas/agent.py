@@ -71,6 +71,22 @@ class CallTranscriptLine(BaseModel):
     text: str
 
 
+class StopCallsRequest(BaseModel):
+    call_ids: List[str] = Field(..., min_length=1, max_length=50)
+
+
+class StoppedCall(BaseModel):
+    call_id: str
+    stopped: bool
+    error: Optional[str] = None
+
+
+class StopCallsResponse(BaseModel):
+    results: List[StoppedCall]
+    stopped: int
+    failed: int
+
+
 class CallStatusResponse(BaseModel):
     call_id: str
     status: str                 # queued | ringing | in_progress | completed | failed | …

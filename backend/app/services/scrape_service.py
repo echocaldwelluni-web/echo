@@ -18,8 +18,10 @@ logger = logging.getLogger(__name__)
 
 # Cap on businesses returned per scrape (Apify enforces this server-side too).
 MAX_RESULTS = 10
-_POLL_INTERVAL = 3
-_MAX_POLLS = 50  # ~150s ceiling
+_POLL_INTERVAL = 1.5
+_MAX_POLLS = 60  # ~90s ceiling after the initial wait
+# Apify holds the start request open this long; most Maps runs finish inside it.
+_RUN_WAIT_S = 45
 
 
 class ScrapeService:
@@ -65,8 +67,8 @@ class ScrapeService:
         `limit` trims the run (a quick call only needs the top match).
         Returns the mapped, capped results.
 
-        With a Google Places key this is a single sub-second API call. Without
-        one it falls back to an Apify scraper run, which takes tens of seconds.
+        Apify (the default) runs a hosted Google Maps scraper and returns the
+        listing details: name, phone, address, rating, hours, website.
         """
         limit = max(1, min(limit, MAX_RESULTS))
 
@@ -86,9 +88,7 @@ class ScrapeService:
             return await self.places.search(keyword, location=location, lat=lat, lng=lng, limit=limit)
 
         if not self.apify.configured:
-            raise ValueError(
-                "No business lookup is configured. Set GOOGLE_PLACES_API_KEY (fast) or APIFY_TOKEN."
-            )
+            raise ValueError("Apify isn't configured. Set APIFY_TOKEN in the backend .env.")
 
         if location:
             run_input = {
@@ -116,14 +116,15 @@ class ScrapeService:
         else:
             raise ValueError("A location is required (none in the request and no coordinates).")
 
-        run = await self.apify.start_actor(settings.apify_maps_actor, run_input)
+        run = await self.apify.start_actor(settings.apify_maps_actor, run_input, wait_s=_RUN_WAIT_S)
         run_id, dataset_id = run["id"], run.get("defaultDatasetId")
 
-        for _ in range(_MAX_POLLS):
-            info = await self.apify.get_run(run_id)
-            if info.get("status") in TERMINAL:
-                break
-            await asyncio.sleep(_POLL_INTERVAL)
+        if run.get("status") not in TERMINAL:
+            for _ in range(_MAX_POLLS):
+                info = await self.apify.get_run(run_id)
+                if info.get("status") in TERMINAL:
+                    break
+                await asyncio.sleep(_POLL_INTERVAL)
 
         items = await self.apify.get_dataset_items(dataset_id, limit=limit) if dataset_id else []
         return [_map_place(p) for p in items][:limit]
@@ -163,4 +164,13 @@ def _map_place(p: dict) -> dict:
         "review_count": p.get("reviewsCount"),
         "lat": (p.get("location") or {}).get("lat"),
         "lng": (p.get("location") or {}).get("lng"),
+        # Listing details that used to come from reading the website.
+        "hours": [
+            f"{h.get('day')}: {h.get('hours')}"
+            for h in (p.get("openingHours") or [])
+            if isinstance(h, dict) and h.get("day") and h.get("hours")
+        ] or None,
+        "description": p.get("description") or None,
+        "price": p.get("price") or None,
+        "temporarily_closed": bool(p.get("temporarilyClosed")) or None,
     }

@@ -23,11 +23,6 @@ _TITLE_MAX_LEN = 60
 # Max questions (user messages) allowed per chat.
 MAX_USER_MESSAGES = 10
 
-# The first reply of a chat waits up to this long for the website crawl, so the
-# analysis can use what the websites say. After that it answers with whatever
-# has finished and says the rest is still being read.
-FIRST_REPLY_CRAWL_WAIT_S = 60
-_CRAWL_POLL_S = 1
 LIMIT_MESSAGE = (
     "⚠️ You've reached the 10-question limit for this chat. "
     "Please start a new chat to continue."
@@ -90,12 +85,8 @@ def send_message(supabase, auth_user, session_id: str, content: str) -> SendMess
 
     history.append({"role": "user", "content": content, "created_at": _now()})
 
-    # Give Claude the scraped businesses + crawled website content as context.
-    reply_text = assistant_service.generate_reply(
-        history,
-        scraped_maps=row.get("scraped_maps"),
-        website_summaries=row.get("website_summaries"),
-    )
+    # Give Claude the scraped businesses as context.
+    reply_text = assistant_service.generate_reply(history, scraped_maps=row.get("scraped_maps"))
     assistant_msg = {"role": "assistant", "content": reply_text, "created_at": _now()}
     history.append(assistant_msg)
 
@@ -127,11 +118,13 @@ async def stream_message(
     and saves the assistant message once the stream completes.
 
     If the chat has no businesses yet, the message is classified first. When it
-    needs businesses found (a plumber, a dentist that takes X), the search and
-    the website reading run here, with progress events, before the reply. Any
-    other message is answered like a normal assistant would.
+    needs businesses found (a plumber, a dentist that takes X), the search runs
+    here, with a progress event, before the reply. Once there are businesses,
+    a message that asks about their websites reads just those pages first.
+    Websites are never read unasked. Any other message is answered like a
+    normal assistant would.
     """
-    from app.services import website_service
+    from app.integrations import website_reader
     from app.services.scrape_service import ScrapeService
 
     client_id = _client_id(supabase, auth_user)
@@ -156,11 +149,37 @@ async def stream_message(
     await asyncio.to_thread(session_repository.update_session, supabase, session_id, client_id, fields)
 
     note = None
-    just_searched = False
-    has_results = bool((row.get("scraped_maps") or {}).get("results"))
+    results_now = (row.get("scraped_maps") or {}).get("results") or []
+    has_results = bool(results_now)
+    names = [b.get("title") for b in results_now if b.get("title")]
+    cls = await asyncio.to_thread(assistant_service.classify_request, content, names or None)
+
+    if has_results and cls["read_sites"]:
+        # Read only the websites the user asked about; keep what was read for follow-ups.
+        wanted = {n.lower() for n in cls["read_sites"]}
+        targets = [b for b in results_now if (b.get("title") or "").lower() in wanted and b.get("website")]
+        already = {(x.get("url") or "") for x in (row.get("website_summaries") or {}).get("sites") or [] if x.get("content")}
+        targets = [b for b in targets if b["website"] not in already][:6]
+        if targets:
+            label = targets[0]["title"] if len(targets) == 1 else f"{len(targets)} websites"
+            yield {"type": "status", "text": f"Reading {label}…"}
+            pages = await website_reader.fetch_many([b["website"] for b in targets], timeout_s=6.0)
+            sites = list((row.get("website_summaries") or {}).get("sites") or [])
+            for biz, (text, final_url) in zip(targets, pages):
+                sites.append({
+                    "business": biz["title"], "url": biz["website"], "final_url": final_url,
+                    "success": bool(text), "content": text or "", "read_at": _now(),
+                })
+            notes = {"status": "done", "total": len(sites), "completed": len(sites), "sites": sites}
+            row = await asyncio.to_thread(
+                session_repository.update_session, supabase, session_id, client_id,
+                {"website_summaries": notes, "updated_at": _now()},
+            ) or {**row, "website_summaries": notes}
+        missing = [n for n in cls["read_sites"] if not any((b.get("title") or "").lower() == n.lower() and b.get("website") for b in results_now)]
+        if missing:
+            note = f"The user asked about the website of {', '.join(missing)}, but the listing has no website. Say so and offer to call instead."
 
     if not has_results:
-        cls = await asyncio.to_thread(assistant_service.classify_request, content, False)
         if cls["needs_search"]:
             keyword = cls["keyword"] or content.strip()[:80]
             location = cls["location"]
@@ -196,31 +215,15 @@ async def stream_message(
                         {"scraped_maps": scraped_maps, "updated_at": _now()},
                     ) or {**row, "scraped_maps": scraped_maps}
                     yield {"type": "places", "count": len(results), "keyword": keyword, "location": location}
-                    try:
-                        await website_service.start_crawl(supabase, auth_user, session_id)
-                        fresh = await asyncio.to_thread(session_repository.get_session, supabase, session_id, client_id)
-                        if fresh:
-                            row = fresh
-                    except Exception as exc:
-                        logger.error("crawl start failed after search for %s: %s", session_id, exc)
-                    just_searched = True
                 elif note is None:
                     note = f"You looked for '{keyword}' {where} and found nothing with a phone number. Say so plainly and ask whether to widen the area or change the search."
-
-    # Let the website reading catch up so the analysis includes it.
-    if just_searched or (was_empty and has_results):
-        async for status in _await_crawl(supabase, session_id, client_id, row):
-            if isinstance(status, dict) and status.get("_row"):
-                row = status["_row"]
-            else:
-                yield status
 
     # Stream Claude's reply, accumulating the full text for persistence.
     chunks: List[str] = []
     async for piece in assistant_service.stream_reply(
         history,
         scraped_maps=row.get("scraped_maps"),
-        website_summaries=row.get("website_summaries"),
+        website_notes=row.get("website_summaries"),
         note=note,
     ):
         chunks.append(piece)
@@ -248,31 +251,6 @@ def _schedule_context_refresh(supabase, session_id: str, client_id: str, history
     except Exception as exc:  # never let background prep break a reply
         import logging
         logging.getLogger(__name__).error("context refresh scheduling failed: %s", exc)
-
-
-async def _await_crawl(supabase, session_id: str, client_id: str, row: dict):
-    """Yield {type:'status'} events while the crawl runs, then {_row: latest}."""
-    deadline = time.monotonic() + FIRST_REPLY_CRAWL_WAIT_S
-    results = (row.get("scraped_maps") or {}).get("results") or []
-    found = len(results)
-    last_text = None
-    while True:
-        ws = row.get("website_summaries") or {}
-        running = ws.get("status") == "running" and ws.get("total")
-        if not running or time.monotonic() > deadline:
-            break
-        text = (
-            f"Found {found} {'place' if found == 1 else 'places'}. "
-            f"Reading their websites… {ws.get('completed', 0)} of {ws['total']} done."
-        )
-        if text != last_text:
-            last_text = text
-            yield {"type": "status", "text": text}
-        await asyncio.sleep(_CRAWL_POLL_S)
-        fresh = await asyncio.to_thread(session_repository.get_session, supabase, session_id, client_id)
-        if fresh:
-            row = fresh
-    yield {"_row": row}
 
 
 def _client_id(supabase, auth_user) -> str:

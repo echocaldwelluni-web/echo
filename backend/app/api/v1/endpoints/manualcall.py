@@ -8,6 +8,8 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
+from typing import Optional
+
 from pydantic import BaseModel, Field
 
 from app.core.security import get_current_user
@@ -20,9 +22,22 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/manual-call", tags=["manual-call"])
 
 
+class ManualContact(BaseModel):
+    phone: str = Field(..., min_length=7)
+    # Who this number belongs to; shown instead of the number and used in the opener.
+    name: Optional[str] = Field(default=None, max_length=120)
+
+
 class ManualCallRequest(BaseModel):
-    phone_numbers: list[str] = Field(..., min_length=1)
+    # Either a list of contacts (name + phone) or, for older clients, bare numbers.
+    contacts: Optional[list[ManualContact]] = None
+    phone_numbers: Optional[list[str]] = None
     context: str = Field(..., min_length=1)
+
+    def as_contacts(self) -> list[dict]:
+        if self.contacts:
+            return [{"name": (c.name or "").strip() or None, "phone": c.phone} for c in self.contacts]
+        return [{"name": None, "phone": p} for p in (self.phone_numbers or [])]
 
 
 class ManualSummarizeRequest(BaseModel):
@@ -38,7 +53,7 @@ async def place_manual_calls(body: ManualCallRequest, current_user=Depends(get_c
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Auth not configured")
     try:
         return await agent_service.place_manual_calls(
-            supabase, current_user, body.phone_numbers, body.context
+            supabase, current_user, body.as_contacts(), body.context
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))

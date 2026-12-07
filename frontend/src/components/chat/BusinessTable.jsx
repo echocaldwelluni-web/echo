@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 const normUrl = (u) => String(u || '').toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/+$/, '')
 const mapsUrl = (p) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([p.title, p.address].filter(Boolean).join(' '))}`
 
-/** Every business for this chat in one table, with whatever the website read turned up. */
+/** Every business for this chat in one table. */
 export default function BusinessTable({ places, keyword, onClose }) {
   useEffect(() => {
     const onKey = (e) => e.key === 'Escape' && onClose()

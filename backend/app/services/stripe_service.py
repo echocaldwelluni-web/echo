@@ -49,24 +49,38 @@ def has_payment_method(supabase, auth_user) -> bool:
         return False
 
 
+def _field(obj, key, default=None):
+    """Read a key from a Stripe object or a plain dict.
+
+    stripe-python 13+ objects are not mappings any more: `.get()` raises, and
+    a missing key raises KeyError. Both shapes are handled here."""
+    if obj is None:
+        return default
+    try:
+        value = obj[key]
+    except (KeyError, TypeError):
+        value = getattr(obj, key, default)
+    return default if value is None else value
+
+
 def _card_summary(pm) -> dict:
-    card = getattr(pm, "card", None) or {}
-    billing = getattr(pm, "billing_details", None) or {}
+    card = _field(pm, "card")
+    billing = _field(pm, "billing_details")
     return {
         "id": pm.id,
-        "brand": card.get("brand"),
-        "last4": card.get("last4"),
-        "exp_month": card.get("exp_month"),
-        "exp_year": card.get("exp_year"),
-        "name": billing.get("name"),
+        "brand": _field(card, "brand"),
+        "last4": _field(card, "last4"),
+        "exp_month": _field(card, "exp_month"),
+        "exp_year": _field(card, "exp_year"),
+        "name": _field(billing, "name"),
     }
 
 
 def _default_or_latest_card(stripe, customer_id: str):
     """The customer's default card if set, else the most recently added one."""
     customer = stripe.Customer.retrieve(customer_id, expand=["invoice_settings.default_payment_method"])
-    default = (customer.get("invoice_settings") or {}).get("default_payment_method")
-    if default and getattr(default, "type", None) == "card":
+    default = _field(_field(customer, "invoice_settings"), "default_payment_method")
+    if default and not isinstance(default, str) and _field(default, "type") == "card":
         return default
     methods = stripe.PaymentMethod.list(customer=customer_id, type="card", limit=1)
     return methods.data[0] if methods.data else None
@@ -75,10 +89,15 @@ def _default_or_latest_card(stripe, customer_id: str):
 def get_payment_method(supabase, auth_user) -> dict:
     """Card on file, for the settings page: {has_payment_method, card}."""
     client = _resolve_client(supabase, auth_user)
-    customer_id = client.get("stripe_customer_id")
-    if not customer_id:
-        return {"has_payment_method": False, "card": None}
+    customer_id = (client.get("stripe_customer_id") or "").strip()
     stripe = _require_stripe()
+    if not customer_id:
+        # The id can go missing from the row (an older DB reset, a blank
+        # write). Recover it from Stripe by client metadata before deciding
+        # the user has no card, so they are not asked for it again.
+        customer_id = _recover_customer_id(stripe, supabase, str(client["id"]))
+        if not customer_id:
+            return {"has_payment_method": False, "card": None}
     try:
         pm = _default_or_latest_card(stripe, customer_id)
     except Exception as exc:
@@ -169,6 +188,20 @@ def create_setup_intent(supabase, auth_user) -> dict:
     }
 
 
+def _recover_customer_id(stripe, supabase, client_id: str):
+    """Find this client's Stripe customer by metadata and save the id. None if absent."""
+    try:
+        found = stripe.Customer.search(query=f"metadata['client_id']:'{client_id}'", limit=1)
+    except Exception as exc:
+        logger.warning("Stripe customer search failed: %s", exc)
+        return None
+    if not found.data:
+        return None
+    customer_id = found.data[0].id
+    _persist_customer_id(supabase, client_id, customer_id)
+    return customer_id
+
+
 def _find_or_create_customer(stripe, supabase, auth_user, client: dict) -> str:
     """Return this client's Stripe customer id, creating one only if none exists.
 
@@ -180,18 +213,13 @@ def _find_or_create_customer(stripe, supabase, auth_user, client: dict) -> str:
     client_id = str(client["id"])
 
     # 1) Already linked in our DB.
-    if client.get("stripe_customer_id"):
-        return client["stripe_customer_id"]
+    if (client.get("stripe_customer_id") or "").strip():
+        return client["stripe_customer_id"].strip()
 
     # 2) Recover an existing Stripe customer (avoids orphans from failed DB saves).
-    try:
-        found = stripe.Customer.search(query=f"metadata['client_id']:'{client_id}'", limit=1)
-        if found.data:
-            customer_id = found.data[0].id
-            _persist_customer_id(supabase, client_id, customer_id)
-            return customer_id
-    except Exception as exc:  # search may be unavailable on some accounts — fall through
-        logger.warning("Stripe customer search failed (will create): %s", exc)
+    recovered = _recover_customer_id(stripe, supabase, client_id)
+    if recovered:
+        return recovered
 
     # 3) Create — idempotency key dedupes concurrent/retried first-time calls.
     name = " ".join(p for p in [client.get("first_name"), client.get("last_name")] if p).strip() or None

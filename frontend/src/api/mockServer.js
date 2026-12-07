@@ -1,5 +1,5 @@
 /* In-memory mock backend for dev-mode demo (see devMock.js). Simulates just
-   enough of the real API surface — sessions, scrape jobs, website crawl,
+   enough of the real API surface — sessions, scrape jobs,
    chat streaming, agent data/calls, billing — to click through the whole
    pipeline with no Supabase/scraper/Claude/Bland/Stripe configured. */
 
@@ -55,16 +55,6 @@ function seedSession() {
       results: DENTISTS,
       scraped_at: now(),
     },
-    website_summaries: {
-      status: 'done',
-      total: 3,
-      completed: 3,
-      sites: [
-        { business: 'Downtown Smiles', url: 'https://downtownsmiles.example.com', title: 'Downtown Smiles', success: true, content: 'Downtown Smiles is a modern, patient-first dental practice in Asheville offering cosmetic and family dentistry with same-day appointments.' },
-        { business: 'Blue Ridge Dental', url: 'https://blueridgedental.example.com', title: 'Blue Ridge Dental', success: true, content: 'Blue Ridge Dental has served the Asheville area for over 20 years, specializing in family-friendly preventive care.' },
-        { business: 'Smile Studio', url: 'https://smilestudio.example.com', title: 'Smile Studio', success: false },
-      ],
-    },
     scripts: {},
   })
   return id
@@ -111,9 +101,7 @@ export async function mockRequest(method, path, body) {
       updated_at: now(),
       chat_history: [],
       scraped_maps: { keyword, location: 'near you', intent: query, result_count: DENTISTS.length, results: DENTISTS, scraped_at: now() },
-      website_summaries: { status: 'running', total: 3, completed: 0, sites: [] },
       scripts: {},
-      _firstReply: true,
     })
     return { needs_location: false, session_id: id, session_name: query.slice(0, 60) || 'New chat', keyword, location: 'near you', result_count: DENTISTS.length }
   }
@@ -154,7 +142,6 @@ export async function mockRequest(method, path, body) {
       updated_at: now(),
       chat_history: [],
       scraped_maps: body?.scraped_maps || null,
-      website_summaries: null,
       scripts: {},
     }
     sessions.set(id, session)
@@ -174,21 +161,6 @@ export async function mockRequest(method, path, body) {
       sessions.delete(mm[1])
       return { status: 'deleted' }
     }
-  }
-
-  mm = m(/^\/api\/v1\/sessions\/([^/]+)\/crawl-websites$/)
-  if (mm) {
-    const s = sessions.get(mm[1])
-    if (!s) throw new Error('Session not found')
-    if (method === 'POST') {
-      const targets = (s.scraped_maps?.results || []).filter((b) => b.website)
-      if (!s.website_summaries || s.website_summaries.status !== 'done') {
-        s.website_summaries = { status: targets.length ? 'running' : 'done', total: targets.length, completed: 0, sites: [] }
-        if (targets.length) runMockCrawl(s, targets)
-      }
-      return s.website_summaries
-    }
-    if (method === 'GET') return s.website_summaries || { status: 'idle', total: 0, completed: 0, sites: [] }
   }
 
   mm = m(/^\/api\/v1\/sessions\/([^/]+)\/messages$/)
@@ -240,16 +212,19 @@ export async function mockRequest(method, path, body) {
     const rough = (body?.prompt || '').trim()
     await wait(900)
     return { context:
-`Goal: leave the call with a confirmed appointment or the earliest realistic option, plus the price, so the customer can decide without calling back.
-Open: "Hi, this is Echo, an assistant calling on behalf of a customer who'd like to book a cleaning. Do you have a moment?"
-Share: new patient, paying without insurance, prefers the next two weeks, mornings if possible.
-Ask, in order:
-1. Earliest morning slot in the next two weeks? (If none: earliest at any time, or a waitlist for cancellations.)
-2. Price for a first visit with cleaning and X-rays, without insurance? (If they can't say: ask for a typical range and whether there's a new-patient offer.)
-3. What should they bring, and is there paperwork to do ahead? (If unsure: ask for an email with the forms.)
-Decide: book any morning slot in the next two weeks if the price is in a normal range; leave open anything over that or outside the window, and say you'll check and call back.
-Close: read back the day, time, and price, ask for the name of who you spoke to, and thank them.
-If voicemail: "Hi, this is Echo calling for a customer who'd like to book a first cleaning in the next two weeks. Please call back at the number on your screen, or we'll try again tomorrow. Thank you."
+`Ask whether they can take a new patient for a cleaning in the next two weeks, ideally a morning.
+
+The customer is a new patient paying without insurance and prefers mornings. Share that only if they ask or if it affects the answer.
+
+Ask for the earliest morning slot in the next two weeks. (If none, ask for the earliest at any time, or a waitlist for cancellations.)
+
+Ask the price for a first visit with cleaning and X-rays, without insurance. (If they can't say, ask for a typical range and whether there is a new-patient offer.)
+
+Ask what to bring and whether there is paperwork to do ahead. (If unsure, ask for an email with the forms.)
+
+Success is a booked morning slot in the next two weeks at a price they state. Echo may book any morning slot in that window; leave open anything outside it and say you'll check and call back.
+
+At the end, read back the day, time and price, get the name of who you spoke to, and ask for a confirmation by text or email.
 
 (Based on your note: ${rough.slice(0, 140)})` }
   }
@@ -274,6 +249,27 @@ If voicemail: "Hi, this is Echo calling for a customer who'd like to book a firs
   if (mm && method === 'GET') {
     return mockCallStatus(mm[2])
   }
+  // Manual calls: dial a few named numbers with one context.
+  if (path === '/api/v1/manual-call' && method === 'POST') {
+    const out = (body?.contacts || []).map((c, i) => {
+      const callId = uid('call'); calls.set(callId, { startedAt: Date.now() })
+      return { name: c.name || null, phone: `+1${String(c.phone).replace(/\D/g, '').slice(-10)}`, call_id: callId, status: 'initiated' }
+    })
+    return { initiated: out.length, failed: 0, calls: out, context: body?.context || '' }
+  }
+  mm = m(/^\/api\/v1\/manual-call\/([^/]+)$/)
+  if (mm && method === 'GET') return mockCallStatus(mm[1])
+  mm = m(/^\/api\/v1\/sessions\/([^/]+)\/agent\/stop-calls$/)
+  if (mm && method === 'POST') {
+    const results = (body?.call_ids || []).map((id) => {
+      const c = calls.get(id)
+      if (!c) return { call_id: id, stopped: false, error: 'Call not found in this chat' }
+      c.stoppedAt = c.stoppedAt || Date.now()
+      return { call_id: id, stopped: true }
+    })
+    const stopped = results.filter((r) => r.stopped).length
+    return { results, stopped, failed: results.length - stopped }
+  }
 
   throw new Error(`Mock API: no handler for ${method} ${path}`)
 }
@@ -295,17 +291,20 @@ export async function mockPostStream(path, body, onEvent) {
     onEvent({ type: 'status', text: `Looking for ${keyword} near you…` })
     await wait(900)
     s.scraped_maps = { keyword, location: null, intent: userMsg, result_count: DENTISTS.length, results: DENTISTS, scraped_at: now() }
-    s.website_summaries = { status: 'running', total: 3, completed: 0, sites: [] }
     onEvent({ type: 'places', count: DENTISTS.length, keyword: s.scraped_maps.keyword, location: null })
-    for (let done = 0; done <= 3; done++) {
-      onEvent({ type: 'status', text: `Found ${DENTISTS.length} places. Reading their websites… ${done} of 3 done.` })
-      s.website_summaries.completed = done
-      await wait(600)
-    }
-    s.website_summaries.status = 'done'; s.website_summaries.finished_at = now()
+    onEvent({ type: 'status', text: `Found ${DENTISTS.length} places. Comparing them…` })
+    await wait(600)
   }
 
-  const reply = (s.scraped_maps?.results || []).length ? cannedReply(userMsg) : plainReply(userMsg)
+  // Websites are read only when the user asks about one.
+  const asksSite = hasPlaces && /\b(website|web ?page|their site|online)\b/i.test(userMsg)
+  if (asksSite) {
+    onEvent({ type: 'status', text: 'Reading Downtown Smiles…' })
+    await wait(900)
+  }
+  const reply = asksSite
+    ? "Downtown Smiles' site lists new-patient exams at $89 with X-rays, same-day appointments, and says they're in-network with Delta Dental and Cigna. Nothing on it about weekend hours, so that's one to ask on the call."
+    : (s.scraped_maps?.results || []).length ? cannedReply(userMsg) : plainReply(userMsg)
   let acc = ''
   const words = reply.split(' ')
   for (const w of words) {
@@ -334,41 +333,17 @@ function cannedReply(userText) {
     )
   }
   return (
-    'From the scraped businesses and crawled sites, the top-rated, best-reviewed options are Downtown Smiles and ' +
+    'From the listings, the top-rated, best-reviewed options are Downtown Smiles and ' +
     'Blue Ridge Dental. Ask me to compare specific ones, or open Agent mode to start calling.'
   )
 }
 
-function runMockCrawl(session, targets) {
-  let i = 0
-  const tick = () => {
-    if (i >= targets.length) return
-    const t = targets[i]
-    session.website_summaries.sites.push({
-      business: t.title,
-      url: t.website,
-      title: t.title,
-      success: Math.random() > 0.15,
-      content: `${t.title} is a local business in the scraped area. (Mock crawl content for demo purposes.)`,
-      crawled_at: now(),
-    })
-    i += 1
-    session.website_summaries.completed = i
-    if (i >= targets.length) {
-      session.website_summaries.status = 'done'
-      session.website_summaries.finished_at = now()
-    } else {
-      setTimeout(tick, 900)
-    }
-  }
-  setTimeout(tick, 900)
-}
 
 function mockCallStatus(callId) {
   const call = calls.get(callId)
   if (!call) return { call_id: callId, status: 'failed', completed: true, transcript: [], error: 'Call not found' }
 
-  const elapsed = Date.now() - call.startedAt
+  const elapsed = (call.stoppedAt || Date.now()) - call.startedAt
   const script = [
     { role: 'assistant', text: "Hi, this is Alex's assistant calling about scheduling a dental appointment — do you have a moment?" },
     { role: 'user', text: 'Sure, go ahead.' },
@@ -377,7 +352,7 @@ function mockCallStatus(callId) {
     { role: 'assistant', text: "Thursday at 2pm works. I'll pass that along — thanks so much for your time!" },
   ]
   const revealed = Math.min(script.length, Math.floor(elapsed / 1500))
-  const completed = revealed >= script.length
+  const completed = Boolean(call.stoppedAt) || revealed >= script.length
   return {
     call_id: callId,
     status: completed ? 'completed' : 'in_progress',

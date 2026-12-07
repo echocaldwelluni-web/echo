@@ -161,7 +161,7 @@
 .agent-item:hover:not(.is-disabled) { border-color: var(--color-border-strong); transform: translateY(-1px); }
 .agent-item.is-selected { border-color: var(--color-primary); background: var(--color-success-bg); }
 .agent-item.is-disabled { opacity: 0.55; cursor: not-allowed; }
-.agent-item input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.agent-item input[type="checkbox"] { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
 .agent-check {
   flex: none;
   width: 20px;
@@ -185,7 +185,7 @@
 }
 .agent-item.is-selected .agent-check { background: var(--color-primary); border-color: var(--color-primary); }
 .agent-item.is-selected .agent-check::after { opacity: 1; }
-.agent-item input:focus-visible + .agent-check { box-shadow: 0 0 0 3px rgba(37, 211, 102, 0.3); }
+.agent-item input[type="checkbox"]:focus-visible + .agent-check { box-shadow: 0 0 0 3px rgba(37, 211, 102, 0.3); }
 .agent-item-info { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .agent-item-name { font-size: 14.5px; font-weight: 600; color: var(--color-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-item-meta { font-size: 12.5px; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
@@ -559,7 +559,6 @@
 .call-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--color-border); }
 .call-card-id { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
 .call-card-name { font-size: 14.5px; font-weight: 600; color: var(--color-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.call-card-phone { font-size: 12px; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
 .call-badge-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: callstat-pulse 1.4s ease-in-out infinite; }
 .call-card-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px; }
 .call-card-empty { height: 100%; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 13.5px; color: var(--color-text-muted); padding: 24px 12px; }
@@ -1271,3 +1270,70 @@
 .qc-number:hover { border-color: var(--color-primary); }
 .qc-sub-addr { color: var(--color-text-muted); }
 .qc-body--live .tr { padding: 4px 0; }
+
+/* ── Inline phone editing in the "Who to call" list ───────────── */
+.agent-phone { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.agent-phone-num { font-variant-numeric: tabular-nums; }
+.agent-phone-missing { color: var(--color-text-faint); }
+.agent-phone-tag {
+  font-size: 10.5px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase;
+  padding: 1px 6px; border-radius: 999px;
+  background: var(--color-success-bg, rgba(37, 211, 102, 0.12)); color: var(--color-primary);
+}
+.agent-phone-link {
+  border: 0; background: none; padding: 0; font: inherit; font-size: 12.5px; font-weight: 600;
+  color: var(--color-primary); cursor: pointer; opacity: 0.85;
+}
+.agent-phone-link:hover { opacity: 1; text-decoration: underline; }
+.agent-item.is-disabled .agent-phone-link { pointer-events: auto; opacity: 1; }
+.agent-phone-edit { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+.agent-phone-input {
+  width: 170px; height: 30px; padding: 0 10px;
+  border: 1px solid var(--color-border-strong); border-radius: 8px;
+  background: var(--color-surface); color: var(--color-text);
+  font: inherit; font-size: 13px; font-variant-numeric: tabular-nums;
+}
+.agent-phone-input:focus { outline: none; border-color: var(--color-primary); box-shadow: 0 0 0 3px rgba(37, 211, 102, 0.18); }
+.agent-phone-btn {
+  height: 30px; padding: 0 10px; border-radius: 8px; font: inherit; font-size: 12.5px; font-weight: 600;
+  border: 1px solid var(--color-border-strong); background: var(--color-surface); color: var(--color-text-muted); cursor: pointer;
+}
+.agent-phone-btn--save { background: var(--color-text); color: var(--color-bg, #fff); border-color: var(--color-text); }
+.agent-phone-err { font-size: 12px; color: var(--color-danger, #c0392b); }
+
+/* ── Hanging up from the live transcripts view ─────────────── */
+.calls-header-actions { display: flex; align-items: center; gap: 10px; flex: none; }
+.calls-hangup {
+  display: inline-flex; align-items: center; gap: 7px;
+  height: 36px; padding: 0 14px; border-radius: 999px;
+  border: 1px solid var(--color-danger, #c0392b); background: var(--color-danger, #c0392b); color: #fff;
+  font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+.calls-hangup:hover:not(:disabled) { transform: translateY(-1px); }
+.calls-hangup:disabled { opacity: 0.35; cursor: not-allowed; }
+.call-card-head-right { display: flex; align-items: center; gap: 8px; flex: none; }
+.call-card-hangup {
+  display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+  border: 1px solid var(--color-border-strong); background: var(--color-surface); color: var(--color-danger, #c0392b);
+  cursor: pointer; transition: background 0.15s ease, color 0.15s ease;
+}
+.call-card-hangup:hover { background: var(--color-danger, #c0392b); color: #fff; border-color: var(--color-danger, #c0392b); }
+.calls-foot-err { color: var(--color-danger, #c0392b); }
+
+/* ── Manual calls: a name beside each number ───────────────── */
+.mc-slot-name {
+  flex: 1 1 42%;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-bg, var(--color-surface-2));
+  color: var(--color-text);
+  font: inherit;
+  font-size: 13px;
+}
+.mc-slot-name::placeholder { color: var(--color-text-faint); }
+.mc-slot-name:focus { outline: none; border-color: var(--color-accent); }
+.mc-slot .mc-slot-input { flex: 1 1 46%; }

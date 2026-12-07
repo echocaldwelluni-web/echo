@@ -16,13 +16,12 @@ export const sessionsApi = {
   sendMessage: (id, content) => apiClient.post(`${BASE}/${id}/messages`, { content }),
   sendMessageStream: (id, content, onEvent, coords) =>
     apiClient.postStream(`${BASE}/${id}/messages/stream`, { content, lat: coords?.lat ?? null, lng: coords?.lng ?? null }, onEvent),
-  startWebsiteCrawl: (id) => apiClient.post(`${BASE}/${id}/crawl-websites`, {}),
-  websiteCrawlStatus: (id) => apiClient.get(`${BASE}/${id}/crawl-websites`),
   getAgentData: (id, { regenerate = false } = {}) =>
     apiClient.get(`${BASE}/${id}/agent${regenerate ? '?regenerate=true' : ''}`),
   initiateAgent: (id, payload) => apiClient.post(`${BASE}/${id}/agent/initiate`, payload),
   testCall: (id, payload) => apiClient.post(`${BASE}/${id}/agent/test-call`, payload),
   callStatus: (id, callId) => apiClient.get(`${BASE}/${id}/agent/call/${callId}`),
+  stopCalls: (id, callIds) => apiClient.post(`${BASE}/${id}/agent/stop-calls`, { call_ids: callIds }),
   listCalls: (id) => apiClient.get(`${BASE}/${id}/calls`),
   summarizeCalls: (id, onEvent) =>
     apiClient.postStream(`${BASE}/${id}/agent/summarize-calls`, {}, onEvent),

@@ -1,16 +1,9 @@
 """Business research done entirely by Claude.
 
-Two jobs, both through the Messages API's server-side tools, so there is no
-scraper, no Maps API and no crawler to run:
-
-- find_businesses: Claude searches the web for matching businesses and returns
-  them as JSON (structured output), already in the shape the app expects.
-- read_websites: Claude fetches each business website and summarizes it for
-  someone deciding whether to call.
-
-Both use the research model from settings. Web search and web fetch are
-Anthropic-hosted tools: declare them, and the results come back in the same
-response. A long turn can stop with `pause_turn`; the loop resumes it.
+Optional business lookup (RESEARCH_PROVIDER=claude): Claude searches the web
+for matching businesses through the Messages API's server-side web search tool
+and returns them as JSON (structured output), already in the shape the app
+expects. A long turn can stop with `pause_turn`; the loop resumes it.
 """
 import json
 import logging
@@ -51,27 +44,6 @@ _BUSINESS_SCHEMA = {
     "additionalProperties": False,
 }
 
-_SITES_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "sites": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "url": {"type": "string"},
-                    "success": {"type": "boolean"},
-                    "summary": {"type": "string"},
-                },
-                "required": ["url", "success", "summary"],
-                "additionalProperties": False,
-            },
-        }
-    },
-    "required": ["sites"],
-    "additionalProperties": False,
-}
-
 _FIND_INSTRUCTIONS = (
     "You find local businesses for Echo, an assistant that phones them on a customer's "
     "behalf. Use web search to find real, currently operating businesses that match the "
@@ -81,15 +53,6 @@ _FIND_INSTRUCTIONS = (
     "them, and opening hours if easily found. Never invent a number, rating or address: use "
     "null when a field is not found. Return up to the requested count, best matches first "
     "(open now, closest, best rated). Output only the JSON."
-)
-
-_READ_INSTRUCTIONS = (
-    "You read business websites for someone deciding whether to phone the business. Fetch "
-    "each URL given. For each, write 3-5 sentences covering: the services offered, hours and "
-    "how to book, any prices, fees, insurance or payment details, policies that matter on a "
-    "call (cancellation, notice, emergencies, new patients), and anything unusual. Only use "
-    "what the page says; do not guess. If a page cannot be fetched or has no readable "
-    "content, set success to false and say so in one short sentence. Output only the JSON."
 )
 
 
@@ -144,33 +107,6 @@ class ClaudeResearch:
                 "source": b.get("source"),
             })
         return out
-
-    # ── website reading ────────────────────────────────────────────────
-    def read_websites(self, targets: list[dict]) -> list[dict]:
-        """targets: [{business, url}] → [{url, success, summary}] in the same order."""
-        if not targets:
-            return []
-        listing = "\n".join(f"- {t['business']}: {t['url']}" for t in targets)
-        prompt = (
-            f"Read these websites and summarize each:\n{listing}\n\n"
-            "Fetch each URL once (follow a redirect if the first fetch returns one, but do not "
-            "browse further pages). Return the JSON with one entry per URL, in this order."
-        )
-        data = self._run(
-            system=_READ_INSTRUCTIONS,
-            prompt=prompt,
-            tools=[{"type": "web_fetch_20260209", "name": "web_fetch", "max_uses": len(targets) * 3 + 2, "max_content_tokens": 20000}],
-            schema=_SITES_SCHEMA,
-        )
-        by_url = {_norm(s.get("url")): s for s in (data.get("sites") or [])}
-        results = []
-        for t in targets:
-            s = by_url.get(_norm(t["url"]))
-            if s:
-                results.append({"url": t["url"], "success": bool(s.get("success")), "summary": s.get("summary") or ""})
-            else:
-                results.append({"url": t["url"], "success": False, "summary": "(No summary returned for this site.)"})
-        return results
 
     # ── one research turn: server tools + structured output ────────────
     def _run(self, *, system: str, prompt: str, tools: list[dict], schema: dict) -> dict:

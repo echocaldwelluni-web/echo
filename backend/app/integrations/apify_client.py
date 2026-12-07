@@ -24,12 +24,19 @@ class ApifyClient:
     def configured(self) -> bool:
         return bool(self.token)
 
-    async def start_actor(self, actor_id: str, run_input: dict) -> dict[str, Any]:
-        """Start an actor run (async). Returns the run object (id, defaultDatasetId, status)."""
+    async def start_actor(self, actor_id: str, run_input: dict, wait_s: int = 0) -> dict[str, Any]:
+        """Start an actor run. Returns the run object (id, defaultDatasetId, status).
+
+        With `wait_s`, Apify holds the request open until the run finishes (or
+        that many seconds pass, max 60), so a short run comes back in one
+        round-trip instead of a polling loop."""
         # Actor ids use `~` instead of `/` in the REST path (e.g. compass~crawler-google-places).
         url = f"{_BASE}/acts/{actor_id}/runs"
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            resp = await client.post(url, params={"token": self.token}, json=run_input)
+        params: dict[str, Any] = {"token": self.token}
+        if wait_s:
+            params["waitForFinish"] = max(1, min(int(wait_s), 60))
+        async with httpx.AsyncClient(timeout=float(wait_s) + 30.0) as client:
+            resp = await client.post(url, params=params, json=run_input)
         resp.raise_for_status()
         return resp.json()["data"]
 
