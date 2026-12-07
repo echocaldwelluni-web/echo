@@ -5,7 +5,7 @@ import { ArrowRight, PlayCircle } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { CallScene } from '@/components/landing/CallScene'
-import { PromptMarquee } from '@/components/landing/PromptMarquee'
+import { CategoryStrip } from '@/components/landing/CategoryStrip'
 import { prefersReducedMotion } from '@/lib/motion'
 import { useTheme } from '@/theme'
 
@@ -53,14 +53,14 @@ export function Hero({ onPick }) {
       onPointerMove={onPointerMove}
       onPointerLeave={onPointerLeave}
       className={`relative flex min-h-svh flex-col overflow-hidden pt-16 transition-colors duration-300 ${
-        isDark ? 'bg-background' : 'bg-echo'
+        isDark ? 'bg-background' : 'bg-white'
       }`}
     >
       <div
         className={`pointer-events-none absolute inset-0 ${
           isDark
             ? 'bg-[radial-gradient(ellipse_80%_55%_at_50%_0%,rgba(52,123,97,0.2),transparent_62%),linear-gradient(180deg,transparent_30%,rgba(4,17,13,0.92)_100%)]'
-            : 'bg-[radial-gradient(ellipse_80%_55%_at_50%_0%,rgba(255,255,255,0.16),transparent_62%),linear-gradient(180deg,transparent_40%,rgba(6,53,26,0.55)_100%)]'
+            : 'bg-[radial-gradient(ellipse_80%_55%_at_50%_0%,rgba(37,211,102,0.14),transparent_62%),linear-gradient(180deg,transparent_40%,rgba(37,211,102,0.08)_100%)]'
         }`}
       />
 
@@ -69,8 +69,8 @@ export function Hero({ onPick }) {
           <div className="relative z-10 max-w-[32rem]">
             <h1
               data-reveal
-              className={`text-balance text-[clamp(2.75rem,5.6vw,4.5rem)] font-[100] leading-[1.02] tracking-[-0.04em] ${
-                isDark ? 'text-foreground' : 'text-white'
+              className={`hero-display text-balance text-[clamp(2.75rem,5.6vw,4.5rem)] leading-[1.04] tracking-[-0.03em] ${
+                isDark ? 'text-foreground' : 'text-echo-dark'
               }`}
             >
               Echo makes the calls, so you don&rsquo;t have to.
@@ -79,7 +79,7 @@ export function Hero({ onPick }) {
             <p
               data-reveal
               className={`mt-6 max-w-[26rem] text-lg leading-relaxed ${
-                isDark ? 'text-muted-foreground' : 'text-white/85'
+                isDark ? 'text-muted-foreground' : 'text-echo-ink/75'
               }`}
             >
               Tell Echo who to call and what you need. It makes the call, then tells you how it went.
@@ -101,8 +101,17 @@ export function Hero({ onPick }) {
             </div>
           </div>
 
-          <div data-reveal className="mx-auto w-full max-w-[400px] lg:ml-auto lg:max-w-[440px]">
-            <div ref={tilt} className="hero-tilt">
+          <div data-reveal className="relative mx-auto w-full max-w-[400px] lg:ml-auto lg:max-w-[440px]">
+            {/* Glow centred on the phone badge, spreading evenly outward. */}
+            <div
+              aria-hidden="true"
+              className={`pointer-events-none absolute left-1/2 top-1/2 aspect-square w-[200%] -translate-x-1/2 -translate-y-1/2 rounded-full blur-[80px] ${
+                isDark
+                  ? 'bg-[radial-gradient(circle,rgba(37,211,102,0.18),rgba(37,211,102,0.05)_38%,transparent_64%)]'
+                  : 'bg-[radial-gradient(circle,rgba(37,211,102,0.22),rgba(37,211,102,0.09)_30%,rgba(37,211,102,0.03)_52%,transparent_70%)]'
+              }`}
+            />
+            <div ref={tilt} className="hero-tilt relative">
               <CallScene />
             </div>
           </div>
@@ -111,9 +120,9 @@ export function Hero({ onPick }) {
 
       <div
         data-reveal
-        className={`relative z-10 border-t py-5 ${isDark ? 'border-border' : 'border-white/20'}`}
+        className={`relative z-10 border-t py-5 ${isDark ? 'border-border' : 'border-echo/20'}`}
       >
-        <PromptMarquee onPick={onPick} onHero rows={1} />
+        <CategoryStrip onPick={onPick} />
       </div>
     </section>
   )

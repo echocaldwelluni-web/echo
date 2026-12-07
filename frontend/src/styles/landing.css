@@ -242,6 +242,119 @@ html:has(.landing-root) {
   border: 0;
 }
 
+/* ── The problem section ─────────────────────────────────────── */
+.landing-root .problem-log {
+  opacity: 0;
+  transform: translateY(10px);
+  animation-name: problem-log;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  animation-iteration-count: infinite;
+}
+@keyframes problem-log {
+  0%   { opacity: 0; transform: translateY(10px); }
+  6%   { opacity: 1; transform: none; }
+  80%  { opacity: 1; transform: none; }
+  88%  { opacity: 0; transform: translateY(-6px); }
+  100% { opacity: 0; transform: translateY(10px); }
+}
+.landing-root .problem-wave {
+  transform-origin: bottom;
+  animation: problem-wave 0.9s ease-in-out infinite alternate;
+}
+@keyframes problem-wave {
+  from { transform: scaleY(0.3); }
+  to   { transform: scaleY(1); }
+}
+.landing-root .problem-blink { animation: problem-blink 1.2s ease-in-out infinite; }
+@keyframes problem-blink { 50% { opacity: 0.25; } }
+.landing-root .problem-spin { animation: problem-spin 7s linear infinite; }
+@keyframes problem-spin { to { transform: rotate(360deg); } }
+.landing-root .problem-hand { animation: problem-hand 12s linear infinite; }
+.landing-root .problem-hand-fast { animation: problem-hand 1.5s linear infinite; }
+@keyframes problem-hand { to { transform: rotate(360deg); } }
+.landing-root .problem-float { animation: problem-float 2.6s ease-in-out infinite; }
+@keyframes problem-float {
+  0%, 100% { transform: translateY(0) rotate(-6deg); }
+  50%      { transform: translateY(-6px) rotate(6deg); }
+}
+/* entrances */
+.landing-root .problem-word {
+  opacity: 0;
+  transform: translateY(110%);
+  transition: opacity 0.6s ease, transform 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.landing-root .problem-word.is-in { opacity: 1; transform: none; }
+.landing-root .problem-card {
+  opacity: 0;
+  transform: translateY(26px) scale(0.97);
+  filter: blur(8px);
+  transition: opacity 0.7s ease, transform 0.9s cubic-bezier(0.22, 1, 0.36, 1), filter 0.7s ease,
+    box-shadow 0.3s, border-color 0.3s;
+}
+.landing-root .problem-card.is-in { opacity: 1; transform: none; filter: none; }
+.landing-root .problem-card.is-in:hover { transform: translateY(-4px); }
+/* cursor spotlight on the cards */
+.landing-root .problem-spot {
+  background: radial-gradient(220px circle at var(--mx, 50%) var(--my, 50%), rgba(37, 211, 102, 0.16), transparent 60%);
+}
+/* phrase swap */
+.landing-root .problem-cycle { animation: problem-cycle 0.45s cubic-bezier(0.22, 1, 0.36, 1); }
+@keyframes problem-cycle {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: none; }
+}
+/* the "you" marker sliding across the day */
+.landing-root .problem-you { animation: problem-you 6s ease-in-out infinite; }
+@keyframes problem-you {
+  0%, 100% { left: 8%; }
+  50%      { left: 92%; }
+}
+/* light sweeping across the phone */
+.landing-root .problem-sheen {
+  background: linear-gradient(100deg, transparent, rgba(37, 211, 102, 0.08), transparent);
+  animation: problem-sheen 5s ease-in-out infinite;
+}
+@keyframes problem-sheen {
+  0%   { left: -60%; }
+  60%, 100% { left: 120%; }
+}
+/* closing rule */
+.landing-root .problem-rule {
+  transform: scaleX(0);
+  transition: transform 1.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.landing-root .problem-rule.is-in { transform: none; }
+
+/* ambient blobs drifting */
+.landing-root .problem-blob { animation: problem-blob 18s ease-in-out infinite alternate; }
+.landing-root .problem-blob--b { animation-duration: 24s; animation-direction: alternate-reverse; }
+@keyframes problem-blob {
+  from { transform: translate(0, 0) scale(1); }
+  to   { transform: translate(6vw, -4vw) scale(1.12); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-root .problem-word,
+  .landing-root .problem-card,
+  .landing-root .problem-rule { opacity: 1; transform: none; filter: none; transition: none; }
+  .landing-root .problem-cycle,
+  .landing-root .problem-you,
+  .landing-root .problem-sheen,
+  .landing-root .problem-blob { animation: none; }
+  .landing-root .problem-log { animation: none; opacity: 1; transform: none; }
+  .landing-root .problem-wave,
+  .landing-root .problem-blink,
+  .landing-root .problem-spin,
+  .landing-root .problem-hand,
+  .landing-root .problem-hand-fast,
+  .landing-root .problem-float { animation: none; }
+}
+
+.landing-root .hero-display {
+  font-family: 'Plus Jakarta Sans', 'Inter', ui-sans-serif, system-ui, sans-serif;
+  font-weight: 600;
+}
+
 .landing-root .hero-tilt {
   transform: perspective(1200px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
   transition: transform 0.25s ease-out;

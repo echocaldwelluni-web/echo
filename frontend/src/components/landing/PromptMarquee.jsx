@@ -28,9 +28,9 @@ export function PromptMarquee({ onPick, onHero = false, rows: rowCount = 2, clas
                     tabIndex={copy === 1 ? -1 : 0}
                     onClick={() => onPick(p)}
                     className={cn(
-                      'whitespace-nowrap rounded-full border px-4 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white',
+                      'whitespace-nowrap rounded-full border px-4 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-echo',
                       onHero
-                        ? 'border-white/25 bg-white/10 text-white/90 backdrop-blur-sm hover:border-white/60 hover:bg-white/20 dark:border-border dark:bg-card/70 dark:text-foreground dark:hover:border-echo/60'
+                        ? 'border-echo/30 bg-echo/5 text-echo-dark backdrop-blur-sm hover:border-echo hover:bg-echo/10 dark:border-border dark:bg-card/70 dark:text-foreground dark:hover:border-echo/60'
                         : 'border-border bg-card text-foreground/80 hover:border-echo hover:text-foreground'
                     )}
                   >

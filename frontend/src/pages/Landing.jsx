@@ -3,8 +3,9 @@ import { Navigate } from 'react-router-dom'
 
 import { Hero } from '@/components/landing/Hero'
 import { TopBar } from '@/components/landing/TopBar'
+import { ThemeSwitch } from '@/components/landing/ThemeSwitch'
 import { LiveDemo } from '@/components/landing/LiveDemo'
-import { HowItWorks } from '@/components/landing/HowItWorks'
+import { TheProblem } from '@/components/landing/TheProblem'
 import { WhyItMatters } from '@/components/landing/WhyItMatters'
 import { Principles } from '@/components/landing/Principles'
 import { Faq } from '@/components/landing/Faq'
@@ -55,11 +56,12 @@ export default function Landing() {
   }
 
   return (
-    <div className="landing-root">
+    <div className="landing-root relative">
       <TopBar />
+      <ThemeSwitch />
       <Hero onPick={pickPrompt} />
       <LiveDemo scenarioId={scenarioId} playKey={playKey} onScenarioChange={playScenario} />
-      <HowItWorks />
+      <TheProblem />
       <WhyItMatters />
       <Principles />
       <Faq />
