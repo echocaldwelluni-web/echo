@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils'
 
 const LINKS = [
   { href: '#demo', label: 'Watch it work' },
-  { href: '#how-it-works', label: 'How it works' },
+  { href: '#problem', label: 'The problem' },
   { href: '#why', label: 'Why it matters' },
   { href: '#principles', label: 'Principles' },
   { href: '#faq', label: 'Questions' },
