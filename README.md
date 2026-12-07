@@ -43,7 +43,7 @@ Set a search radius and place the pin on the map. You can drag the pin or click 
 
 Echo finds matching businesses on Google Maps and shows them in a results table and on the map.
 
-Echo can also read the websites of the results and summarize them.
+Echo pulls each listing's details (phone, hours, rating, website) from Google Maps.
 
 Ask the AI assistant in the chat to compare the businesses and recommend the best options.
 

@@ -33,15 +33,23 @@ class BlandClient:
         voice: Optional[str] = None,
         max_duration: Optional[int] = None,
         metadata: Optional[dict] = None,
+        first_sentence: Optional[str] = None,
+        wait_for_greeting: bool = True,
     ) -> dict[str, Any]:
         """Place an outbound call. Returns Bland's response (dict).
 
         max_duration caps the call length in minutes (Bland ends it automatically).
+        first_sentence is said verbatim once someone answers; wait_for_greeting
+        makes the agent let the person speak first instead of talking over the
+        pick-up.
         """
         payload: dict[str, Any] = {
             "phone_number": phone_number,
             "task": task,
+            "wait_for_greeting": bool(wait_for_greeting),
         }
+        if first_sentence:
+            payload["first_sentence"] = first_sentence
         if voice:
             payload["voice"] = voice
         if max_duration:
@@ -71,6 +79,17 @@ class BlandClient:
             resp = await client.get(f"{self.base_url}/v1/calls/{call_id}", headers=headers)
         resp.raise_for_status()
         return resp.json()
+
+    async def stop_call(self, call_id: str) -> dict[str, Any]:
+        """Hang up an active call. Bland ends it and marks it completed."""
+        headers = {"authorization": self.api_key}
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            resp = await client.post(f"{self.base_url}/v1/calls/{call_id}/stop", headers=headers)
+        resp.raise_for_status()
+        data = resp.json()
+        if isinstance(data, dict) and data.get("status") == "error":
+            raise RuntimeError(data.get("message") or "Bland could not stop the call")
+        return data
 
     @staticmethod
     def extract_call_id(response: dict[str, Any]) -> Optional[str]:

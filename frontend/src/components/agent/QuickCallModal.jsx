@@ -181,7 +181,7 @@ function ComposeBody({ prompt, setPrompt, error, onSubmit, onPlan, planning, pla
         {planned ? (
           <>
             <span className="qc-plan-note">
-              Echo expanded your note into a plan: the goal, what to say, what to ask, fallbacks, and what it may decide for you. Edit anything, then place the call.
+              Echo turned your note into a brief: the main question first, then the follow-ups one at a time, with fallbacks. Edit anything, then place the call. Echo greets and introduces itself on its own.
             </span>
             <div className="qc-plan-actions">
               <button type="button" className="qc-plan-btn qc-plan-btn--ghost" onClick={onStartOver}>Start over</button>
@@ -191,10 +191,10 @@ function ComposeBody({ prompt, setPrompt, error, onSubmit, onPlan, planning, pla
         ) : (
           <>
             <span className="qc-plan-note">
-              Write a rough note and let Echo plan the call: it works out the real goal, what to ask and in what order, and what to do if the answer is no.
+              Write a rough note and let Echo write the brief, the same way it does from a chat: the main question first, one question at a time, and what to do if the answer is no.
             </span>
             <button type="button" className="qc-plan-btn" onClick={onPlan} disabled={planning || !prompt.trim()}>
-              {planning ? <><span className="qc-plan-spinner" /> Planning…</> : 'Let Echo plan the call'}
+              {planning ? <><span className="qc-plan-spinner" /> Writing…</> : 'Let Echo write it'}
             </button>
           </>
         )}

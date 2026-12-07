@@ -10,7 +10,6 @@ import ThemeToggle from '../ThemeToggle'
 import SettingsModal from '../settings/SettingsModal'
 import AgentGate from '../agent/AgentGate'
 import CallsDashboard from '../agent/CallsDashboard'
-import { useWebsiteCrawl } from './useWebsiteCrawl'
 import { usePipelineOrchestrator } from './usePipelineOrchestrator'
 
 const PANEL_KEY = 'echo.detailsPanel'
@@ -24,8 +23,7 @@ export default function ChatWindow() {
     try { return localStorage.getItem(PANEL_KEY) !== '0' } catch { return true }
   })
 
-  const crawlData = useWebsiteCrawl(activeId)
-  const { agentNudge, dismissAgentNudge } = usePipelineOrchestrator({ sessionId: activeId, crawlData })
+  const { agentNudge, dismissAgentNudge } = usePipelineOrchestrator({ sessionId: activeId })
 
   useEffect(() => {
     try { localStorage.setItem(PANEL_KEY, panelOpen ? '1' : '0') } catch { /* ignore */ }
@@ -45,7 +43,7 @@ export default function ChatWindow() {
 
   const activeSession = sessions.find((s) => s.id === activeId)
   const showEmpty = !activeId && messages.length === 0
-  const hasDetails = Boolean(activeId && (activeMeta?.results?.length || crawlData?.total))
+  const hasDetails = Boolean(activeId && activeMeta?.results?.length)
 
   return (
     <main className="chat-window">
@@ -103,7 +101,7 @@ export default function ChatWindow() {
         </section>
 
         {hasDetails && panelOpen && (
-          <ContextPanel crawlData={crawlData} onClose={() => setPanelOpen(false)} />
+          <ContextPanel onClose={() => setPanelOpen(false)} />
         )}
       </div>
 

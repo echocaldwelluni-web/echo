@@ -15,6 +15,9 @@ export default function AgentModal({ sessionId, onClose }) {
   const [selected, setSelected] = useState(() => new Set())
   const [regenerating, setRegenerating] = useState(false)
   // Numbers the user adds by hand, alongside the businesses Echo found.
+  // Numbers the user corrected on listed businesses, by index. Used in place
+  // of the listing's number when the calls start.
+  const [phoneEdits, setPhoneEdits] = useState({})
   const [manual, setManual] = useState([])
   const [manualSelected, setManualSelected] = useState(() => new Set())
   const [draft, setDraft] = useState({ name: '', phone: '', note: '' })
@@ -95,10 +98,23 @@ export default function AgentModal({ sessionId, onClose }) {
     }
   }
 
+  const phoneFor = (i) => (phoneEdits[i] !== undefined ? phoneEdits[i] : businesses[i]?.phone) || ''
+  const isCallable = (i) => Boolean(phoneFor(i).trim())
   const callableIndices = useMemo(
-    () => businesses.map((b, i) => (b.callable ? i : null)).filter((i) => i !== null),
-    [businesses],
+    () => businesses.map((b, i) => ((phoneEdits[i] !== undefined ? phoneEdits[i] : b.phone) ? i : null)).filter((i) => i !== null),
+    [businesses, phoneEdits],
   )
+
+  const setListedPhone = (i, phone) => {
+    const hadNumber = isCallable(i)
+    setPhoneEdits((prev) => ({ ...prev, [i]: phone }))
+    // Adding a number to a listing that had none selects it; clearing deselects.
+    if (phone && !hadNumber) setSelected((prev) => new Set(prev).add(i))
+    if (!phone) setSelected((prev) => { const next = new Set(prev); next.delete(i); return next })
+  }
+  const setManualPhone = (id, phone) => {
+    setManual((prev) => prev.map((m) => (m.id === id ? { ...m, phone, name: m.name === m.phone ? phone : m.name } : m)))
+  }
   const recommended = useMemo(
     () => (mode === 'manual' ? new Set() : new Set(rankBusinesses(businesses))),
     [businesses, mode],
@@ -114,7 +130,7 @@ export default function AgentModal({ sessionId, onClose }) {
       return
     }
     const tail = (v) => String(v || '').replace(/\D/g, '').slice(-10)
-    if (manual.some((m) => tail(m.phone) === tail(phone)) || businesses.some((b) => tail(b.phone) === tail(phone))) {
+    if (manual.some((m) => tail(m.phone) === tail(phone)) || businesses.some((b, i) => tail(phoneFor(i)) === tail(phone))) {
       setDraftError('That number is already in the list.')
       return
     }
@@ -151,7 +167,7 @@ export default function AgentModal({ sessionId, onClose }) {
     setSubmitting(true)
     try {
       const chosen = [
-        ...[...selected].map((i) => ({ name: businesses[i]?.name, phone: businesses[i]?.phone })),
+        ...[...selected].map((i) => ({ name: businesses[i]?.name, phone: phoneFor(i).trim() })),
         ...manual.filter((m) => manualSelected.has(m.id)).map((m) => ({ name: m.name, phone: m.phone, note: m.note || undefined })),
       ]
       const res = await sessionsApi.initiateAgent(sessionId, {
@@ -276,19 +292,25 @@ export default function AgentModal({ sessionId, onClose }) {
                 {businesses.map((biz, i) => (
                   <label
                     key={i}
-                    className={`agent-item ${!biz.callable ? 'is-disabled' : ''} ${selected.has(i) ? 'is-selected' : ''}`}
+                    className={`agent-item ${!isCallable(i) ? 'is-disabled' : ''} ${selected.has(i) ? 'is-selected' : ''}`}
                   >
                     <input
                       type="checkbox"
                       checked={selected.has(i)}
-                      disabled={!biz.callable}
+                      disabled={!isCallable(i)}
                       onChange={() => toggleOne(i)}
                     />
                     <span className="agent-check" aria-hidden="true" />
                     <div className="agent-item-info">
                       <span className="agent-item-name">{biz.name || 'Unnamed business'}</span>
                       <span className="agent-item-meta">
-                        {biz.callable ? biz.phone : 'No phone number listed'}
+                        <PhoneField
+                          value={phoneFor(i)}
+                          edited={phoneEdits[i] !== undefined && phoneEdits[i] !== (biz.phone || '')}
+                          onSave={(phone) => setListedPhone(i, phone)}
+                          onReset={biz.phone && phoneEdits[i] !== undefined ? () => setPhoneEdits((prev) => { const next = { ...prev }; delete next[i]; return next }) : null}
+                          label={biz.name || 'this business'}
+                        />
                         {biz.rating ? <> <span className="agent-item-dot">·</span> ★ {biz.rating}</> : null}
                       </span>
                     </div>
@@ -303,7 +325,7 @@ export default function AgentModal({ sessionId, onClose }) {
                     <div className="agent-item-info">
                       <span className="agent-item-name">{m.name}</span>
                       <span className="agent-item-meta">
-                        {m.phone}
+                        <PhoneField value={m.phone} onSave={(phone) => setManualPhone(m.id, phone)} label={m.name} />
                         {m.note ? <> <span className="agent-item-dot">·</span> {m.note}</> : null}
                       </span>
                     </div>
@@ -406,5 +428,59 @@ function SuccessView({ result, count, onClose }) {
       </p>
       <button className="agent-btn-primary" onClick={onClose}>Done</button>
     </div>
+  )
+}
+
+/**
+ * A phone number with an inline editor, used inside the "Who to call" rows.
+ * Lives inside a <label>, so every click is stopped from toggling the checkbox.
+ */
+function PhoneField({ value, onSave, onReset = null, edited = false, label = '' }) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(value || '')
+  const [err, setErr] = useState(null)
+
+  const stop = (e) => { e.preventDefault(); e.stopPropagation() }
+  const open = (e) => { stop(e); setDraft(value || ''); setErr(null); setEditing(true) }
+  const cancel = (e) => { if (e) stop(e); setEditing(false); setErr(null) }
+  const save = (e) => {
+    if (e) stop(e)
+    const phone = draft.replace(/[^\d+]/g, '')
+    if (phone.replace(/\D/g, '').length < 7) { setErr('At least 7 digits.'); return }
+    onSave(phone)
+    setEditing(false)
+    setErr(null)
+  }
+
+  if (editing) {
+    return (
+      <span className="agent-phone-edit" onClick={(e) => e.stopPropagation()}>
+        <input
+          className="agent-phone-input"
+          type="tel"
+          inputMode="tel"
+          autoFocus
+          value={draft}
+          placeholder="+1 555 123 4567"
+          aria-label={`Phone number for ${label}`}
+          onChange={(e) => { setDraft(e.target.value); setErr(null) }}
+          onKeyDown={(e) => { if (e.key === 'Enter') save(e); else if (e.key === 'Escape') cancel(e) }}
+        />
+        <button type="button" className="agent-phone-btn agent-phone-btn--save" onClick={save}>Save</button>
+        <button type="button" className="agent-phone-btn" onClick={cancel}>Cancel</button>
+        {err && <span className="agent-phone-err">{err}</span>}
+      </span>
+    )
+  }
+
+  return (
+    <span className="agent-phone">
+      {value ? <span className="agent-phone-num">{value}</span> : <span className="agent-phone-missing">No phone number listed</span>}
+      {edited && <span className="agent-phone-tag">edited</span>}
+      <button type="button" className="agent-phone-link" onClick={open} aria-label={`${value ? 'Edit' : 'Add'} phone number for ${label}`}>
+        {value ? 'Edit' : 'Add number'}
+      </button>
+      {onReset && <button type="button" className="agent-phone-link" onClick={(e) => { stop(e); onReset() }}>Use listed</button>}
+    </span>
   )
 }

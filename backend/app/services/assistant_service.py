@@ -1,8 +1,7 @@
 """Claude-powered chat assistant.
 
-Builds a business-analysis context from the session's scraped Google Maps results
-and crawled website summaries, then answers the user's questions via the Anthropic
-API. The big context block is sent with prompt caching so repeat turns are cheap.
+Builds a business-analysis context from the session's scraped Google Maps results,
+then answers the user's questions via the Anthropic API. The big context block is sent with prompt caching so repeat turns are cheap.
 """
 import logging
 from typing import AsyncIterator, List, Optional
@@ -12,7 +11,6 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 
 # Per-website content trimmed into the prompt (full text lives in the DB).
-_PROMPT_CONTENT_CHARS = 4000
 _MAX_TOKENS = 1500
 
 _BASE_INSTRUCTIONS = (
@@ -63,19 +61,24 @@ _CALL_CONTEXT_INSTRUCTIONS = (
     "OUTPUT RULES (strict):\n"
     "- Output the brief and nothing else. No preamble, no commentary, no opinion on whether "
     "a call is needed, no heading, no 'CALL BRIEF', no separators, no closing remark.\n"
-    "- Begin directly with the first instruction to the assistant, e.g. 'Open by introducing "
-    "yourself as Echo, an assistant calling on behalf of a customer, and say you are...'\n"
+    "- Begin directly with the main question, e.g. 'Main question: ask whether they can take a "
+    "new patient this week for a cleaning.'\n"
     "- Every request gets a brief, even a simple one. If the task is small, the brief is short.\n\n"
+    "Echo already knows how to greet, introduce itself as an assistant calling on behalf of the "
+    "customer, and close; do not write the greeting or the introduction. The brief supplies "
+    "WHAT to find out, in the order to ask it, one question at a time.\n\n"
     "CONTENT: 5-8 short sentences in second person, addressed to the assistant making the call:\n"
-    "1. How to open: introduce yourself as Echo, an assistant calling on behalf of a customer, "
-    "and state the reason for the call in one sentence.\n"
-    "2. The customer's situation, with the details the business will need (what, when, where, "
-    "constraints such as mornings only or a budget).\n"
-    "3. The specific questions to ask, in order, and which answers to write down.\n"
+    "1. Main question: the single sentence Echo asks right after the introduction. This is the "
+    "heart of the call and comes before any background.\n"
+    "2. The customer's situation, only the details the business needs to answer (what, when, "
+    "where, constraints such as mornings only or a budget). Give them when asked or when the "
+    "answer depends on them, not as a speech up front.\n"
+    "3. Follow-up questions, in order of importance, one at a time, and which answers to note. "
+    "Where a yes/no is likely, offer two options instead of an open question.\n"
     "4. What counts as success (a booked slot, a firm quote, a confirmed cancellation, an item "
-    "in stock) and what to do if it is not possible (ask for the next best option).\n"
-    "5. How to close: read back any booking or figures to confirm them, ask for a confirmation "
-    "by text or email where relevant, thank them.\n\n"
+    "in stock) and the one fallback to ask for if it is not possible.\n"
+    "5. What to confirm at the end: read back any booking, figures or names, and ask for a "
+    "confirmation by text or email where relevant.\n\n"
     "NEVER include business names, phone numbers, addresses, websites or ratings: the user "
     "picks who to call separately and the same brief is used for every call. Never pretend to "
     "be the customer. Plain, polite, natural language; not a word-for-word script."
@@ -85,7 +88,6 @@ _CALL_CONTEXT_INSTRUCTIONS = (
 def generate_reply(
     history: List[dict],
     scraped_maps: Optional[dict] = None,
-    website_summaries: Optional[dict] = None,
 ) -> str:
     """Return the assistant's reply to the latest message in `history`."""
     if not settings.anthropic_api_key:
@@ -98,7 +100,7 @@ def generate_reply(
         from anthropic import Anthropic
 
         client = Anthropic(api_key=settings.anthropic_api_key)
-        context_text = _build_context(scraped_maps, website_summaries)
+        context_text = _build_context(scraped_maps)
         messages = _to_anthropic_messages(history)
         if not messages:
             return "Ask me anything about the businesses you scraped!"
@@ -134,53 +136,78 @@ _GENERAL_INSTRUCTIONS = (
 )
 
 
-def classify_request(message: str, has_results: bool = False) -> dict:
-    """Decide whether this message needs businesses found before answering.
+def classify_request(message: str, businesses: Optional[List[str]] = None) -> dict:
+    """Decide what this message needs before Echo answers.
 
-    Returns {needs_search, keyword, location, intent}. needs_search is True only
-    when answering well requires finding or comparing businesses or services
-    (a plumber, a dentist that takes an insurance, three moving quotes, a table
-    for six). It is False for general questions, chit-chat, follow-ups about
-    places already found, or a request that already names a phone number.
+    Returns {needs_search, keyword, location, intent, read_sites}.
+    - needs_search is True only when answering well requires FINDING businesses
+      (a plumber, a dentist that takes an insurance, three moving quotes). It is
+      False for general questions, chit-chat, follow-ups about places already
+      found, or a request that already names a phone number.
+    - read_sites lists the names (from `businesses`) whose websites the user
+      asked to check, e.g. "what does Downtown Smiles' site say about insurance"
+      or "look at their websites for prices". Websites are never read unasked.
     """
-    fallback = {"needs_search": False, "keyword": None, "location": None, "intent": None}
+    fallback = {"needs_search": False, "keyword": None, "location": None, "intent": None, "read_sites": []}
     text = (message or "").strip()
     if not text or not settings.anthropic_api_key:
         return fallback
+    has_results = bool(businesses)
     try:
         import json
         from anthropic import Anthropic
 
         client = Anthropic(api_key=settings.anthropic_api_key)
+        system = (
+            "You route messages for Echo, an assistant that can look up local businesses, read "
+            "their websites when asked, and phone them. Respond with ONLY JSON: "
+            '{"needs_search": true|false, "keyword": "...", "location": "...", "intent": "...", '
+            '"read_sites": ["..."]}.\n'
+            "needs_search = true only when a good answer requires FINDING businesses or "
+            "services the user has not named (find a plumber, a dentist that takes X, movers, a "
+            "restaurant with a private room, get quotes). false for general questions, advice, "
+            "small talk, writing help, follow-ups about places already found"
+            + (" (this chat already has places found; a follow-up about them is false)" if has_results else "")
+            + ", or when the user gives a specific phone number or a specific named business "
+            "with no need to search.\n"
+            "keyword = short Google Maps style search term when needs_search, else null. "
+            "location = place named (city/area/address) or null. intent = one sentence on what "
+            "the user wants done, or null.\n"
+        )
+        if has_results:
+            listing = "\n".join(f"- {b}" for b in businesses[:12])
+            system += (
+                "read_sites = the business names, copied exactly from this list, whose WEBSITES the "
+                "user explicitly asks to read, check, open or look at (their site, web page, online "
+                "menu, what their website says). 'their websites' / 'all of them' = every name. "
+                "Empty [] when the user does not ask about a website, even if the question is about "
+                "prices, hours or insurance; the listings already cover those.\n"
+                f"Businesses in this chat:\n{listing}\n"
+            )
+        else:
+            system += "read_sites = [] (no businesses in this chat yet).\n"
+        system += "JSON only."
         response = client.messages.create(
             model=settings.anthropic_fast_model,
-            max_tokens=250,
-            system=(
-                "You route messages for Echo, an assistant that can look up local businesses and "
-                "phone them. Respond with ONLY JSON: "
-                '{"needs_search": true|false, "keyword": "...", "location": "...", "intent": "..."}.\n'
-                "needs_search = true only when a good answer requires FINDING businesses or "
-                "services the user has not named (find a plumber, a dentist that takes X, movers, a "
-                "restaurant with a private room, get quotes). false for general questions, advice, "
-                "small talk, writing help, follow-ups about places already found"
-                + (" (this chat already has places found; a follow-up about them is false)" if has_results else "")
-                + ", or when the user gives a specific phone number or a specific named business "
-                "with no need to search.\n"
-                "keyword = short Google Maps style search term when needs_search, else null. "
-                "location = place named (city/area/address) or null. intent = one sentence on what "
-                "the user wants done, or null. JSON only."
-            ),
+            max_tokens=300,
+            system=system,
             messages=[{"role": "user", "content": text}],
         )
         raw = "".join(b.text for b in response.content if b.type == "text").strip()
         raw = raw.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
         data = json.loads(raw)
         clean = lambda k: (data.get(k).strip() if isinstance(data.get(k), str) and data.get(k).strip() else None)
+        known = {b.strip().lower(): b for b in (businesses or [])}
+        read_sites = []
+        for name in data.get("read_sites") or []:
+            if isinstance(name, str) and name.strip().lower() in known:
+                read_sites.append(known[name.strip().lower()])
         return {
             "needs_search": bool(data.get("needs_search")),
             "keyword": clean("keyword"),
             "location": clean("location"),
             "intent": clean("intent"),
+            "read_sites": read_sites,
         }
     except Exception as exc:
         logger.error("classify_request failed: %s", exc)
@@ -303,51 +330,57 @@ def parse_quick_call(prompt: str) -> dict:
 
 
 _CALL_PLAN_INSTRUCTIONS = (
-    "You turn a rough request into a call plan for Echo, a voice assistant that phones a "
-    "person on a customer's behalf. The customer gave you a sketch. Your job is to think past "
-    "it: work out what they actually want to be true when the call ends, and plan a short "
-    "conversation that gets there with a real, busy human on the other end.\n\n"
+    "You write the call brief for Echo, a voice assistant about to phone someone on a "
+    "customer's behalf. The customer gave you a rough note. Think past it: work out what they "
+    "actually want to be true when the call ends, then write the brief the same way Echo's "
+    "chat briefs are written.\n\n"
     "How to think:\n"
     "- Underlying goal. Plan for the outcome that would make the customer say 'done', not the "
     "literal words. Checking stock also means hours, holding the item, price. Booking also "
     "means earliest options, what to bring, cancellation terms, a confirmation. A complaint "
     "also means what resolution would satisfy them and who can grant it.\n"
-    "- The other person is mid-shift, distracted, and wary of unknown callers. Earn twenty "
-    "seconds: state who you are and why in the first sentence, be warm and specific, use their "
-    "name if you get it, thank them once and mean it.\n"
-    "- Make yes easy. One ask at a time. Offer a choice of two rather than an open question. "
-    "When asking for something unusual, give the reason first, then the ask.\n"
-    "- Expect no. Every ask gets a graceful fallback: next best time, a waitlist, an "
-    "alternative, who else could help, a time to call back. Never argue; ask what would make "
-    "it possible.\n"
+    "- The other person is mid-shift, distracted, and wary of unknown callers. One ask at a "
+    "time. Offer a choice of two rather than an open question. Give the reason before an "
+    "unusual ask.\n"
+    "- Expect no. Every ask gets one graceful fallback: next best time, a waitlist, an "
+    "alternative, who else could help, a time to call back. Never argue.\n"
     "- Collect what the customer will wish they had asked: price and what it includes, hours, "
     "a confirmation number or the name of who you spoke to, next steps, anything to bring.\n"
     "- Decide for them where it is safe (a sensible time window, a price clearly in line with "
-    "what they described) and leave open what is not ('I'll check and call back').\n"
-    "- Honesty and discretion. Echo says it is an assistant calling on behalf of a customer, "
-    "never pretends to be them, and shares only the detail the task needs.\n"
-    "- Use every hint in the note. If the customer says the other side pushes back, upsells, "
-    "stalls, or transfers, plan for it by name under 'If they push back': acknowledge once, "
-    "decline once without a second reason, restate the request in the same words, and ask "
-    "for the concrete next step or the person who can do it. Know the customer's leverage "
-    "(notice periods, written confirmation, the right to a reference number) and use it "
-    "calmly. Never get drawn into debate.\n\n"
-    "Output: plain text, second person addressed to Echo, no markdown, only the labels below, "
-    "hard limit 230 words (cut Share and Close first if long). Write nothing before or after.\n"
-    "Goal: one sentence.\n"
-    "Open: the exact first sentence Echo says.\n"
-    "Share: the two or three facts the business needs, nothing more.\n"
-    "Ask, in order: numbered questions, each followed by its fallback in parentheses.\n"
-    "If they push back: the one or two moves above, written as lines Echo can say. Omit this "
-    "label only when nothing in the note suggests resistance.\n"
-    "Decide: what Echo may accept on the spot, and what it must leave open.\n"
-    "Close: read back what was agreed, get a name or confirmation, thank them.\n"
-    "If voicemail: a twenty-second message with the purpose and a callback."
+    "what they described) and leave open what is not.\n"
+    "- If the note hints the other side pushes back, upsells, stalls or transfers, plan for it "
+    "by name: acknowledge once, decline once without a second reason, restate the request in "
+    "the same words, ask for the concrete next step or the person who can do it.\n\n"
+    "Echo already knows how to greet, introduce itself as an assistant calling on behalf of the "
+    "customer, confirm who it is talking to, and close; do not write the greeting or the "
+    "introduction. The brief supplies WHAT to find out, in the order to ask it, one question "
+    "at a time.\n\n"
+    "OUTPUT RULES (strict): output the brief and nothing else. No preamble, no heading, no "
+    "markdown, no commentary. Plain text, second person addressed to Echo, hard limit 200 "
+    "words. Begin with the main question.\n\n"
+    "CONTENT, in this order, as short paragraphs:\n"
+    "1. Main question: the single sentence Echo asks right after the introduction. This is the "
+    "heart of the call and comes before any background.\n"
+    "2. The customer's situation, only the details the other side needs to answer (what, when, "
+    "where, constraints). Give them when asked or when the answer depends on them.\n"
+    "3. Follow-up questions, in order of importance, one at a time, each with its fallback in "
+    "parentheses. Where a yes/no is likely, offer two options instead of an open question.\n"
+    "4. What counts as success, what Echo may accept on the spot, and what it must leave open "
+    "for the customer.\n"
+    "5. If they push back: one or two lines Echo can say. Include only when the note suggests "
+    "resistance.\n"
+    "6. What to confirm at the end: read back any booking, figures or names, get the name of "
+    "who you spoke to, and ask for a confirmation by text or email where relevant.\n\n"
+    "NEVER include phone numbers. Never invent figures, dates or preferences the customer did "
+    "not give: when a ballpark would help, have Echo ask the other side for a range instead. "
+    "Never pretend to be the customer. Plain, polite, natural language; not a word-for-word "
+    "script."
 )
 
 
 def plan_quick_call(rough: str) -> str:
-    """Expand a rough request into a full call plan (see _CALL_PLAN_INSTRUCTIONS)."""
+    """Expand a rough note into a call brief in the same shape as the chat brief
+    (see _CALL_PLAN_INSTRUCTIONS). Used by Quick call and Manual calls."""
     rough = (rough or "").strip()
     if not rough:
         return ""
@@ -373,40 +406,6 @@ def plan_quick_call(rough: str) -> str:
     except Exception as exc:
         logger.error("plan_quick_call failed: %s", exc)
         return rough
-
-
-def summarize_website(business_name: str, url: str, content: str) -> str:
-    """Summarize one crawled website into a concise brief (via Claude)."""
-    content = (content or "").strip()
-    if not content:
-        return "(No readable content found on this site.)"
-    if not settings.anthropic_api_key:
-        # No key — store a trimmed excerpt so downstream still has something.
-        return content[:1500]
-
-    try:
-        from anthropic import Anthropic
-
-        client = Anthropic(api_key=settings.anthropic_api_key)
-        response = client.messages.create(
-            model=settings.anthropic_fast_model,
-            max_tokens=400,
-            system=(
-                "Summarize this business's website for someone deciding whether to phone them. "
-                "In 3-5 sentences, cover: the services they offer, hours and how to book, "
-                "any prices, fees or insurance and payment details, policies that matter on a "
-                "call (cancellation, notice, emergencies, new patients), and anything unusual. "
-                "Only use the provided text. If a detail is not there, do not guess; skip it."
-            ),
-            messages=[{
-                "role": "user",
-                "content": f"Business: {business_name}\nURL: {url}\n\nWebsite content:\n{content[:12000]}",
-            }],
-        )
-        return "".join(b.text for b in response.content if b.type == "text").strip() or content[:1500]
-    except Exception as exc:
-        logger.error("summarize_website failed for %s: %s", url, exc)
-        return content[:1500]
 
 
 def derive_call_context(chat_history: Optional[List[dict]] = None) -> str:
@@ -461,8 +460,8 @@ def _clean_call_brief(text: str) -> str:
     if m:
         t = t[m.end():]
     # Otherwise, if it chatted first, start at the first instruction to the assistant.
-    elif not re.match(r"^(goal|open|start|begin|introduce|say|call|tell)\b", t, flags=re.IGNORECASE):
-        m = re.search(r"(?m)^(goal|open|start|begin|introduce)\b", t, flags=re.IGNORECASE)
+    elif not re.match(r"^(goal|main|open|start|begin|introduce|say|call|tell)\b", t, flags=re.IGNORECASE):
+        m = re.search(r"(?m)^(goal|main|open|start|begin|introduce)\b", t, flags=re.IGNORECASE)
         if m:
             t = t[m.start():]
     # Strip separators and markdown headings/emphasis wrappers.
@@ -508,14 +507,15 @@ async def stream_call_summary(transcript_block: str) -> AsyncIterator[str]:
 async def stream_reply(
     history: List[dict],
     scraped_maps: Optional[dict] = None,
-    website_summaries: Optional[dict] = None,
+    website_notes: Optional[dict] = None,
     note: Optional[str] = None,
 ) -> AsyncIterator[str]:
     """Yield the assistant's reply in text chunks as Claude generates it.
 
     With businesses on the session, Echo analyses them; without, it answers as a
-    general assistant. `note` is a one-off operator hint for this turn (for
-    example, that a search found nothing or needs a place)."""
+    general assistant. `website_notes` holds pages read earlier on request.
+    `note` is a one-off operator hint for this turn (for example, that a search
+    found nothing or needs a place)."""
     if not settings.anthropic_api_key:
         yield (
             "⚠️ The AI assistant isn't configured yet. Add your `ANTHROPIC_API_KEY` "
@@ -528,7 +528,7 @@ async def stream_reply(
 
         client = AsyncAnthropic(api_key=settings.anthropic_api_key)
         has_results = bool((scraped_maps or {}).get("results"))
-        context_text = _build_context(scraped_maps, website_summaries) if has_results else ""
+        context_text = _build_context(scraped_maps, website_notes) if has_results else ""
         messages = _to_anthropic_messages(history)
         if not messages:
             yield "What can I help with?"
@@ -555,7 +555,10 @@ async def stream_reply(
 
 # ── context building ───────────────────────────────────────────────────
 
-def _build_context(scraped_maps: Optional[dict], website_summaries: Optional[dict]) -> str:
+_PROMPT_CONTENT_CHARS = 4000
+
+
+def _build_context(scraped_maps: Optional[dict], website_notes: Optional[dict] = None) -> str:
     parts: List[str] = []
 
     results = (scraped_maps or {}).get("results") or []
@@ -571,22 +574,15 @@ def _build_context(scraped_maps: Optional[dict], website_summaries: Optional[dic
         for i, biz in enumerate(results, 1):
             parts.append(_format_business(i, biz))
 
-    ws = website_summaries or {}
-    if ws.get("status") == "running" and ws.get("total"):
-        parts.append(
-            f"\n(Still reading websites: {ws.get('completed', 0)} of {ws['total']} done. "
-            "Mention this briefly and work with what is available.)\n"
-        )
-
-    sites = (website_summaries or {}).get("sites") or []
-    # Prefer the Claude-generated summary; fall back to raw content if present.
-    crawled = [s for s in sites if s.get("summary") or s.get("content")]
-    if crawled:
-        parts.append("\n## Website summaries\n")
-        for site in crawled:
-            name = site.get("title") or site.get("business") or site.get("url")
-            text = (site.get("summary") or site.get("content") or "")[:_PROMPT_CONTENT_CHARS]
-            parts.append(f"\n### {name} ({site.get('url')})\n{text}\n")
+    sites = [x for x in ((website_notes or {}).get("sites") or []) if x.get("content")]
+    if sites:
+        parts.append("\n## Website pages read at the user's request\n")
+        for site in sites:
+            parts.append(f"\n### {site.get('business') or site.get('url')} ({site.get('url')})\n{site['content'][:_PROMPT_CONTENT_CHARS]}\n")
+    failed = [x for x in ((website_notes or {}).get("sites") or []) if not x.get("content")]
+    if failed:
+        names = ", ".join(x.get("business") or x.get("url") for x in failed)
+        parts.append(f"\n(Could not read these websites: {names}. Say so if asked about them.)\n")
 
     if not parts:
         return "No business data has been scraped for this session yet."
@@ -604,6 +600,9 @@ def _format_business(index: int, biz: dict) -> str:
         ("Reviews", biz.get("review_count")),
         ("Open now", "yes" if biz.get("open_now") else ("no" if biz.get("open_now") is False else None)),
         ("Hours", "; ".join(biz["hours"]) if biz.get("hours") else None),
+        ("Price", biz.get("price")),
+        ("About", (biz.get("description") or "")[:300] or None),
+        ("Temporarily closed", "yes" if biz.get("temporarily_closed") else None),
     ]
     line = ", ".join(f"{label}: {value}" for label, value in fields if value)
     return f"{index}. {line}"

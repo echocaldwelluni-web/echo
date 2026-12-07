@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { manualCallApi } from '../../api/manualcall'
+import { quickCallApi } from '../../api/quickcall'
 import { useManualCallStatus } from './useQuickCallStatus'
 import VoiceField from '../VoiceField'
 
@@ -32,14 +33,23 @@ function formatDigits(d) {
  */
 export default function ManualCallModal({ onClose }) {
   const [slots, setSlots] = useState(Array(SLOTS).fill(''))
+  const [names, setNames] = useState(Array(SLOTS).fill(''))
   const [context, setContext] = useState('')
+  // When Echo writes the brief, the box shows it and `rough` keeps the note it came from.
+  const [rough, setRough] = useState('')
+  const [planned, setPlanned] = useState(false)
+  const [planning, setPlanning] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState(null)
   const [batch, setBatch] = useState(null)
   const inputs = useRef([])
 
-  // Complete numbers only — a half-typed box is simply ignored.
-  const ready = useMemo(() => slots.filter((d) => d.length === DIGITS), [slots])
+  // Complete numbers only — a half-typed box is simply ignored. Each carries its name.
+  const ready = useMemo(
+    () => slots.map((d, i) => ({ phone: d, name: names[i].trim() })).filter((c) => c.phone.length === DIGITS),
+    [slots, names],
+  )
+  const setName = (i, v) => setNames((prev) => prev.map((n, j) => (j === i ? v : n)))
   const partial = slots.some((d) => d.length > 0 && d.length < DIGITS)
   const canCall = ready.length > 0 && !partial && context.trim() && !submitting
 
@@ -67,6 +77,30 @@ export default function ManualCallModal({ onClose }) {
 
   const onKeyDown = (i, e) => {
     if (e.key === 'Backspace' && !slots[i] && i > 0) inputs.current[i - 1]?.focus()
+  }
+
+  const plan = async () => {
+    const text = context.trim()
+    if (!text || planning) return
+    setPlanning(true)
+    setError(null)
+    try {
+      const res = await quickCallApi.plan(planned && rough.trim() ? rough.trim() : text)
+      if (res?.context) {
+        if (!planned) setRough(text)
+        setContext(res.context)
+        setPlanned(true)
+      }
+    } catch (err) {
+      setError(err.message || 'Could not write the brief.')
+    } finally {
+      setPlanning(false)
+    }
+  }
+
+  const startOver = () => {
+    setContext(rough)
+    setPlanned(false)
   }
 
   const callAll = async () => {
@@ -106,6 +140,15 @@ export default function ManualCallModal({ onClose }) {
               {slots.map((d, i) => (
                 <div key={i} className={`mc-slot ${d.length === DIGITS ? 'is-full' : ''}`}>
                   <span className="mc-slot-num">{i + 1}</span>
+                  <input
+                    className="mc-slot-name"
+                    type="text"
+                    autoComplete="organization"
+                    placeholder="Business name"
+                    value={names[i]}
+                    onChange={(e) => setName(i, e.target.value)}
+                    aria-label={`Name for number ${i + 1}`}
+                  />
                   <span className="mc-slot-cc">+1</span>
                   <input
                     ref={(el) => { inputs.current[i] = el }}
@@ -126,23 +169,44 @@ export default function ManualCallModal({ onClose }) {
               ))}
             </div>
             <p className="mc-hint">
-              Ten digits each — no country code needed. Leave boxes blank to call fewer.
+              Ten digits each — no country code needed. Leave boxes blank to call fewer. The name is what Echo asks for when they pick up.
             </p>
           </div>
 
           <div className="mc-field">
-            <label className="qc-label" htmlFor="mc-context">Call context</label>
-            <VoiceField value={context} onChange={setContext} disabled={submitting}>
-              <textarea
-                id="mc-context"
-                className="qc-textarea mc-context"
-                placeholder="Introduce yourself as calling on my behalf, ask whether they have a two-bedroom unit available from September, and get the monthly rent and the deposit."
-                value={context}
-                onChange={(e) => setContext(e.target.value)}
-                disabled={submitting}
-              />
-            </VoiceField>
-            <p className="mc-hint">Every number gets this same context, word for word.</p>
+            <label className="qc-label" htmlFor="mc-context">{planned ? 'Echo\u2019s call brief' : 'What should Echo find out?'}</label>
+            <textarea
+              id="mc-context"
+              className={`qc-textarea mc-context ${planned ? 'qc-textarea--plan' : ''}`}
+              placeholder="Ask whether they have a two-bedroom available from September, and get the monthly rent and the deposit."
+              value={context}
+              onChange={(e) => setContext(e.target.value)}
+              rows={planned ? 12 : 5}
+              disabled={planning}
+            />
+            <div className="qc-plan-row">
+              {planned ? (
+                <>
+                  <span className="qc-plan-note">
+                    Echo turned your note into a brief: the main question first, then the follow-ups one at a time, with fallbacks. Edit anything, then call. Echo greets and introduces itself on its own.
+                  </span>
+                  <div className="qc-plan-actions">
+                    <button type="button" className="qc-plan-btn qc-plan-btn--ghost" onClick={startOver} disabled={planning}>Start over</button>
+                    <button type="button" className="qc-plan-btn" onClick={plan} disabled={planning}>{planning ? 'Rewriting…' : 'Rewrite'}</button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <span className="qc-plan-note">
+                    Write a rough note and let Echo write the brief, the same way it does from a chat: the main question first, one question at a time, and what to do if the answer is no.
+                  </span>
+                  <button type="button" className="qc-plan-btn" onClick={plan} disabled={planning || !context.trim()}>
+                    {planning ? <><span className="qc-plan-spinner" /> Writing…</> : 'Let Echo write it'}
+                  </button>
+                </>
+              )}
+            </div>
+            <p className="mc-hint">Every number gets this same brief. Echo asks for the business name when they pick up, introduces itself, and asks one question at a time.</p>
           </div>
 
           {error && <div className="qc-error">{error}</div>}
@@ -222,7 +286,7 @@ function BatchView({ batch, onClose }) {
 
         <div className="calls-grid">
           {calls.map((call, i) => (
-            <ManualCallCard key={call.call_id || `f-${i}`} call={call} onStatus={report} />
+            <ManualCallCard key={call.call_id || `f-${i}`} call={call} index={i} onStatus={report} />
           ))}
         </div>
 
@@ -261,20 +325,20 @@ function BatchView({ batch, onClose }) {
   )
 }
 
-function ManualCallCard({ call, onStatus }) {
+function ManualCallCard({ call, index, onStatus }) {
   // Numbers Bland refused never get a call id — show why, statically.
   if (!call.call_id) {
     return (
       <div className="call-card">
-        <CardHead phone={call.phone} status="failed" />
+        <CardHead name={call.name} index={index} status="failed" />
         <div className="call-card-body call-card-empty">{call.error || 'Could not start this call.'}</div>
       </div>
     )
   }
-  return <LiveManualCard call={call} onStatus={onStatus} />
+  return <LiveManualCard call={call} index={index} onStatus={onStatus} />
 }
 
-function LiveManualCard({ call, onStatus }) {
+function LiveManualCard({ call, index, onStatus }) {
   const data = useManualCallStatus(call.call_id)
   const status = data?.status || 'initiated'
   const completed = data?.completed || DONE.includes(status)
@@ -293,7 +357,7 @@ function LiveManualCard({ call, onStatus }) {
 
   return (
     <div className="call-card">
-      <CardHead phone={call.phone} status={status} />
+      <CardHead name={call.name} index={index} status={status} />
       <div className="call-card-body" ref={bodyRef}>
         {transcript.length === 0 ? (
           <div className="call-card-empty">
@@ -318,13 +382,13 @@ function LiveManualCard({ call, onStatus }) {
   )
 }
 
-function CardHead({ phone, status }) {
+function CardHead({ name, index, status }) {
   const completed = DONE.includes(status)
   const isError = ERR.includes(status)
   return (
     <div className="call-card-head">
       <div className="call-card-id">
-        <span className="call-card-name mc-card-phone">{prettyPhone(phone)}</span>
+        <span className="call-card-name">{name || `Call ${index + 1}`}</span>
       </div>
       <span className={`call-badge ${isError ? 'err' : completed ? 'done' : 'live'}`}>
         {!completed && !isError && <span className="call-badge-dot" />}
@@ -334,11 +398,6 @@ function CardHead({ phone, status }) {
   )
 }
 
-/** +14155551234 → +1 (415) 555-1234 */
-function prettyPhone(phone) {
-  const m = /^\+1(\d{10})$/.exec(phone || '')
-  return m ? `+1 ${formatDigits(m[1])}` : phone
-}
 
 function formatDuration(seconds) {
   const m = Math.floor(seconds / 60)

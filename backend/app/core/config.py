@@ -19,32 +19,23 @@ class Settings(BaseSettings):
     app_name: str = "Echo"
     debug: bool = False
 
-    # Apify — hosted Google Maps scraping + website content crawling (no Docker).
+    # Apify — hosted Google Maps scraping (no Docker).
     apify_token: Optional[str] = Field(default=None, validation_alias="APIFY_TOKEN")
     apify_maps_actor: str = Field(
         default="compass~crawler-google-places",
         validation_alias="APIFY_MAPS_ACTOR",
     )
-    apify_website_actor: str = Field(
-        default="apify~website-content-crawler",
-        validation_alias="APIFY_WEBSITE_ACTOR",
-    )
-
-    # Who finds the businesses: "claude" (web search through the Claude API, the
-    # default), "places" (Google Places API) or "apify" (hosted Maps scraper).
-    research_provider: str = Field(default="claude", validation_alias="RESEARCH_PROVIDER")
+    # Who finds the businesses: "apify" (hosted Google Maps scraper, the default),
+    # "places" (Google Places API) or "claude" (web search through the Claude API).
+    research_provider: str = Field(default="apify", validation_alias="RESEARCH_PROVIDER")
 
     # Google Places API (New) — used when RESEARCH_PROVIDER=places.
     google_places_api_key: Optional[str] = Field(default=None, validation_alias="GOOGLE_PLACES_API_KEY")
 
-    # How business websites are read: "claude" (web fetch through the Claude API,
-    # the default), "direct" (fetched by the backend) or "apify" (hosted crawler).
-    website_reader: str = Field(default="claude", validation_alias="WEBSITE_READER")
-
     # Anthropic (Claude) — powers the in-chat business-analysis assistant.
     anthropic_api_key: Optional[str] = Field(default=None, validation_alias="ANTHROPIC_API_KEY")
     anthropic_model: str = Field(default="claude-sonnet-4-6", validation_alias="ANTHROPIC_MODEL")
-    # Small, fast model for request parsing and per-website summaries.
+    # Small, fast model for request parsing and routing.
     anthropic_fast_model: str = Field(default="claude-haiku-4-5-20251001", validation_alias="ANTHROPIC_FAST_MODEL")
     # Model that does the web research (business lookup, website reading), and how
     # hard it works per request: low = fewer searches and faster answers.
@@ -56,7 +47,7 @@ class Settings(BaseSettings):
     bland_api_url: str = Field(default="https://api.bland.ai", validation_alias="BLAND_API_URL")
     bland_voice: Optional[str] = Field(default=None, validation_alias="BLAND_VOICE")
     # Hard cap on how long any call can run, in minutes.
-    bland_max_call_minutes: int = Field(default=1, validation_alias="BLAND_MAX_CALL_MINUTES")
+    bland_max_call_minutes: int = Field(default=5, validation_alias="BLAND_MAX_CALL_MINUTES")
 
     # Stripe — card-on-file before the calling agent can run.
     stripe_secret_key: Optional[str] = Field(default=None, validation_alias="STRIPE_SECRET_KEY")

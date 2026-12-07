@@ -1,7 +1,8 @@
 """Direct website reader: fetch a page over HTTPS and reduce it to readable text.
 
-Fetches every site concurrently with a short timeout, so a batch of ten sites
-finishes in a few seconds instead of waiting on a hosted crawler run.
+Used only on request, when the user asks what a business's website says. No
+model is involved in the fetch, so there is nothing to refuse; a short timeout
+and a rendering proxy fallback keep one stubborn site from holding things up.
 """
 import asyncio
 import logging

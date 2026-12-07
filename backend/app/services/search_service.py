@@ -2,12 +2,12 @@
 analyzed chat session — no map UI.
 
 Flow: parse the request → scrape Google Maps (named location, or the user's
-coords) → create a session with the results → start the website crawl.
+coords) → create a session with the results.
 """
 import logging
 from datetime import datetime, timezone
 
-from app.services import assistant_service, session_service, website_service
+from app.services import assistant_service, session_service
 from app.services.scrape_service import ScrapeService
 
 logger = logging.getLogger(__name__)
@@ -44,12 +44,6 @@ async def run_search(supabase, auth_user, query: str, lat=None, lng=None) -> dic
     session = await _to_thread(
         session_service.create_session, supabase, auth_user, session_name, scraped_maps
     )
-
-    # Kick off website crawling in the background.
-    try:
-        await website_service.start_crawl(supabase, auth_user, session.id)
-    except Exception as exc:
-        logger.error("crawl start failed after search for %s: %s", session.id, exc)
 
     return {
         "needs_location": False,

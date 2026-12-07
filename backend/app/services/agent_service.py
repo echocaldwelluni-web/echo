@@ -10,6 +10,8 @@ from app.core.config import settings
 from app.integrations.bland_client import BlandClient
 from app.repositories import client_repository, session_repository
 from app.schemas.agent import (
+    StopCallsResponse,
+    StoppedCall,
     AgentBusiness,
     AgentData,
     AgentInitiateRequest,
@@ -19,7 +21,7 @@ from app.schemas.agent import (
     CallTranscriptLine,
     InitiatedCall,
 )
-from app.services import assistant_service
+from app.services import assistant_service, call_task
 from app.services.scrape_service import ScrapeService
 
 logger = logging.getLogger(__name__)
@@ -154,19 +156,21 @@ async def initiate_agent(supabase, auth_user, session_id: str, payload: AgentIni
 
     targets = [b for b in payload.businesses if b.phone and b.phone.strip()]
     bland = BlandClient()
+    profile = await asyncio.to_thread(call_task.client_profile, supabase, auth_user)
 
     async def place(biz) -> InitiatedCall:
         phone = _to_e164(biz.phone)
-        task = payload.call_context
-        note = (getattr(biz, "note", None) or "").strip()
-        if note:
-            task = f"{task}\n\nFor this call specifically: {note}"
+        task = call_task.compose(
+            payload.call_context, client=profile, business_name=biz.name,
+            note=(getattr(biz, "note", None) or "").strip() or None,
+        )
         try:
             resp = await bland.send_call(
                 phone_number=phone,
                 task=task,
                 voice=settings.bland_voice,
                 max_duration=settings.bland_max_call_minutes,
+                first_sentence=call_task.opening(biz.name),
                 metadata={"session_id": session_id, "business": biz.name or ""},
             )
             call_id = BlandClient.extract_call_id(resp)
@@ -223,14 +227,17 @@ async def test_call(supabase, auth_user, session_id: str, call_context: str) -> 
         raise ValueError("Add your phone number in your profile before placing a test call.")
     phone = str(phone).strip()
 
-    # Place the call through Bland AI — the context becomes the agent's task.
+    # Place the call through Bland AI, wrapped exactly as a real call would be,
+    # so the user hears the opening and the manner the business will hear.
     bland = BlandClient()
+    profile = call_task.client_profile(supabase, auth_user)
     try:
         response = await bland.send_call(
             phone_number=phone,
-            task=call_context,
+            task=call_task.compose(call_context, client=profile, business_name=None),
             voice=settings.bland_voice,
             max_duration=settings.bland_max_call_minutes,
+            first_sentence=call_task.opening(None),
             metadata={"session_id": session_id, "test": True},
         )
     except Exception as exc:
@@ -325,6 +332,47 @@ async def get_call_status(supabase, auth_user, session_id: str, call_id: str) ->
     return await _fetch_call_status(call_id)
 
 
+async def stop_calls(supabase, auth_user, session_id: str, call_ids: list[str]) -> StopCallsResponse:
+    """Hang up the given calls (all at once). Only calls logged for this session count."""
+    if not settings.bland_api_key:
+        raise ValueError("Bland AI isn't configured. Set BLAND_API_KEY in the backend .env.")
+    await asyncio.to_thread(_load_session, supabase, auth_user, session_id)
+
+    def _owned() -> set[str]:
+        res = (
+            supabase.table("calls")
+            .select("recall_call_id")
+            .eq("session_id", session_id)
+            .execute()
+        )
+        return {r["recall_call_id"] for r in (res.data or []) if r.get("recall_call_id")}
+
+    owned = await asyncio.to_thread(_owned)
+    bland = BlandClient()
+
+    async def one(call_id: str) -> StoppedCall:
+        if call_id not in owned:
+            return StoppedCall(call_id=call_id, stopped=False, error="Call not found in this chat")
+        try:
+            await bland.stop_call(call_id)
+            return StoppedCall(call_id=call_id, stopped=True)
+        except Exception as exc:
+            logger.error("stop call failed for %s: %s", call_id, exc)
+            return StoppedCall(call_id=call_id, stopped=False, error=str(exc))
+
+    results = await asyncio.gather(*[one(c) for c in dict.fromkeys(call_ids)])
+    stopped = [r.call_id for r in results if r.stopped]
+    if stopped:
+        def _mark():
+            supabase.table("calls").update({"status": "completed", "ended_at": _now()}) \
+                .in_("recall_call_id", stopped).execute()
+        try:
+            await asyncio.to_thread(_mark)
+        except Exception as exc:
+            logger.warning("could not mark stopped calls for %s: %s", session_id, exc)
+    return StopCallsResponse(results=list(results), stopped=len(stopped), failed=len(results) - len(stopped))
+
+
 async def resolve_quick_call(prompt: str, lat=None, lng=None) -> dict:
     """Work out *who* to call from the prompt itself. No business lookup.
 
@@ -370,16 +418,16 @@ async def place_quick_call(
         business = business or resolved["business"]
 
     name = (business or {}).get("title")
-    if name:
-        context = f"You are calling {name}.\n\n{context}"
+    profile = await asyncio.to_thread(call_task.client_profile, supabase, auth_user)
 
     bland = BlandClient()
     try:
         resp = await bland.send_call(
             phone_number=phone,
-            task=context,
+            task=call_task.compose(context, client=profile, business_name=name),
             voice=settings.bland_voice,
             max_duration=settings.bland_max_call_minutes,
+            first_sentence=call_task.opening(name),
             metadata={"quick_call": True},
         )
     except Exception as exc:
@@ -501,11 +549,11 @@ async def _build_transcript_block(entries: list[tuple[str, str, str | None]]) ->
 async def summarize_manual_calls(calls: list[dict]):
     """Stream a Claude summary of a manual-call batch (no session involved).
 
-    `calls` are the {phone, call_id} entries the batch returned. Yields
-    SSE-ready event dicts.
+    `calls` are the {name, phone, call_id} entries the batch returned. Yields
+    SSE-ready event dicts. The name labels each transcript when given.
     """
     entries = [
-        (c.get("phone") or "Unknown number", c.get("phone") or "", c.get("call_id"))
+        (c.get("name") or c.get("phone") or "Unknown number", c.get("phone") or "", c.get("call_id"))
         for c in calls
         if c.get("call_id")
     ]
@@ -538,11 +586,12 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-async def place_manual_calls(supabase, auth_user, phone_numbers: list[str], context: str) -> dict:
-    """Dial a list of numbers with one shared context — no lookup, no scraping.
+async def place_manual_calls(supabase, auth_user, contacts: list[dict], context: str) -> dict:
+    """Dial a list of contacts ({name, phone}) with one shared context — no lookup, no scraping.
 
     Standalone like quick calls (logged in `calls` with session_id NULL). Every
     number is dialed concurrently; per-number failures don't sink the batch.
+    The name, when given, labels the call and is used in Echo's opener.
     """
     if not settings.bland_api_key:
         raise ValueError("Bland AI isn't configured. Set BLAND_API_KEY in the backend .env.")
@@ -551,10 +600,13 @@ async def place_manual_calls(supabase, auth_user, phone_numbers: list[str], cont
     if not context:
         raise ValueError("Add the call context — what the agent should say and find out.")
 
-    # Normalize + de-duplicate, keeping the order the user typed them in.
+    # Normalize + de-duplicate by number, keeping the order the user typed them in.
     numbers: list[str] = []
+    names: dict[str, str | None] = {}
     skipped: list[str] = []
-    for raw in phone_numbers:
+    for c in contacts:
+        raw = (c.get("phone") if isinstance(c, dict) else c) or ""
+        name = ((c.get("name") if isinstance(c, dict) else None) or "").strip() or None
         phone = _to_e164(raw)
         # Anything without a plausible number of digits is junk, not a number —
         # don't burn a Bland request finding that out.
@@ -563,6 +615,9 @@ async def place_manual_calls(supabase, auth_user, phone_numbers: list[str], cont
             continue
         if phone not in numbers:
             numbers.append(phone)
+            names[phone] = name
+        elif name and not names.get(phone):
+            names[phone] = name
     if not numbers:
         detail = f" — couldn't read: {', '.join(skipped[:3])}" if skipped else ""
         raise ValueError(f"Add at least one phone number to call{detail}.")
@@ -570,22 +625,25 @@ async def place_manual_calls(supabase, auth_user, phone_numbers: list[str], cont
         raise ValueError(f"That's {len(numbers)} numbers — {MANUAL_CALL_LIMIT} per batch is the limit.")
 
     bland = BlandClient()
+    profile = await asyncio.to_thread(call_task.client_profile, supabase, auth_user)
 
     async def place(phone: str) -> InitiatedCall:
+        name = names.get(phone)
         try:
             resp = await bland.send_call(
                 phone_number=phone,
-                task=context,
+                task=call_task.compose(context, client=profile, business_name=name),
                 voice=settings.bland_voice,
                 max_duration=settings.bland_max_call_minutes,
-                metadata={"manual_call": True},
+                first_sentence=call_task.opening(name),
+                metadata={"manual_call": True, "business": name or ""},
             )
             return InitiatedCall(
-                name=None, phone=phone, call_id=BlandClient.extract_call_id(resp), status="initiated"
+                name=name, phone=phone, call_id=BlandClient.extract_call_id(resp), status="initiated"
             )
         except Exception as exc:
             logger.error("manual call failed for %s: %s", phone, exc)
-            return InitiatedCall(name=None, phone=phone, status="failed", error=str(exc))
+            return InitiatedCall(name=name, phone=phone, status="failed", error=str(exc))
 
     results = await asyncio.gather(*[place(p) for p in numbers])
     now = _now()
@@ -593,7 +651,7 @@ async def place_manual_calls(supabase, auth_user, phone_numbers: list[str], cont
     # Best-effort log (session_id NULL — manual calls aren't tied to a session).
     rows = [
         {k: v for k, v in {
-            "contact_name": "Manual call",
+            "contact_name": c.name or "Manual call",
             "phone_number": c.phone,
             "recall_call_id": c.call_id,
             "status": c.status,
