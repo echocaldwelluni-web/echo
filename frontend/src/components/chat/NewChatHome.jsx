@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useChat } from '../../context/ChatContext'
 import { SendIcon } from './icons'
+import useSpeechToText from './useSpeechToText'
 
 const CARDS = [
   { emoji: '🏨', label: 'Hotels', text: 'A hotel near me that allows dogs over 50 lbs', fill: 'Find a hotel near me that allows dogs over 50 lbs' },
@@ -12,11 +13,29 @@ const CARDS = [
 export default function NewChatHome() {
   const { startSearch, sending, sessions, selectSession, draftMessage, setDraftMessage } = useChat()
   const [value, setValue] = useState('')
-  const [listening, setListening] = useState(false)
+  const [voiceError, setVoiceError] = useState('')
   const inputRef = useRef(null)
-  const recRef = useRef(null)
+  // Text typed before the mic started, so speech is appended rather than replacing it.
+  const baseTextRef = useRef('')
 
-  const speechSupported = typeof window !== 'undefined' && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition)
+  const { listening, toggle: toggleMic, supported: speechSupported } = useSpeechToText({
+    onResult: (transcript) => {
+      const prefix = baseTextRef.current
+      setValue(prefix ? `${prefix} ${transcript}` : transcript)
+    },
+    onError: (code) => {
+      console.warn('[voice] speech recognition error:', code)
+      setVoiceError(
+        code === 'not-allowed' || code === 'service-not-allowed'
+          ? 'Microphone access is blocked. Click the lock icon in the address bar and allow the microphone.'
+          : code === 'network'
+            ? 'Speech service unreachable. Chrome sends audio to Google for recognition, so check your connection or VPN.'
+            : code === 'audio-capture'
+              ? 'No microphone found. Check your input device in system settings.'
+              : `Voice input stopped (${code}). Please try again.`,
+      )
+    },
+  })
 
   useEffect(() => {
     if (!draftMessage) return
@@ -25,11 +44,10 @@ export default function NewChatHome() {
     inputRef.current?.focus()
   }, [draftMessage, setDraftMessage])
 
-  useEffect(() => () => recRef.current?.stop?.(), [])
-
   const submit = (text = value) => {
     const t = text.trim()
     if (!t || sending) return
+    if (listening) toggleMic()
     startSearch(t)
     setValue('')
   }
@@ -39,26 +57,10 @@ export default function NewChatHome() {
     requestAnimationFrame(() => inputRef.current?.focus())
   }
 
-  const toggleMic = () => {
-    if (!speechSupported) return
-    if (listening) {
-      recRef.current?.stop()
-      return
-    }
-    const Rec = window.SpeechRecognition || window.webkitSpeechRecognition
-    const rec = new Rec()
-    rec.lang = navigator.language || 'en-US'
-    rec.interimResults = true
-    rec.continuous = false
-    rec.onresult = (e) => {
-      const text = Array.from(e.results).map((r) => r[0].transcript).join(' ')
-      setValue(text)
-    }
-    rec.onend = () => setListening(false)
-    rec.onerror = () => setListening(false)
-    recRef.current = rec
-    setListening(true)
-    rec.start()
+  const handleMic = () => {
+    setVoiceError('')
+    if (!listening) baseTextRef.current = value.trim()
+    toggleMic()
   }
 
   const recent = sessions.slice(0, 3)
@@ -88,7 +90,7 @@ export default function NewChatHome() {
             <button
               type="button"
               className={`home-mic ${listening ? 'is-on' : ''}`}
-              onClick={toggleMic}
+              onClick={handleMic}
               aria-pressed={listening}
               aria-label={listening ? 'Stop listening' : 'Speak your request'}
               title={listening ? 'Stop' : 'Speak'}
@@ -130,7 +132,13 @@ export default function NewChatHome() {
           </section>
         )}
 
-        <p className="home-hint">Leave out the place and Echo searches near you.</p>
+        <p className={`home-hint${voiceError ? ' home-hint--error' : ''}`} role="status">
+          {voiceError
+            ? voiceError
+            : listening
+              ? 'Listening… click the mic again to stop'
+              : 'Leave out the place and Echo searches near you.'}
+        </p>
       </div>
     </div>
   )
