@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Menu, MoonStar, SunMedium, X } from 'lucide-react'
+import { Menu, X } from 'lucide-react'
 
 import { useTheme } from '@/theme'
 import { cn } from '@/lib/utils'
@@ -19,7 +19,7 @@ const LINKS = [
  * switch, section links (a menu on small screens) and sign-in.
  */
 export function TopBar() {
-  const { isDark, toggle } = useTheme()
+  const { isDark } = useTheme()
   const [scrolled, setScrolled] = useState(false)
   const [progress, setProgress] = useState(0)
   const [open, setOpen] = useState(false)
@@ -51,8 +51,14 @@ export function TopBar() {
   }, [open])
 
   const onHero = !scrolled && !open
-  const textClass = onHero ? 'text-white' : 'text-foreground'
-  const mutedClass = onHero ? 'text-white/75 hover:text-white' : 'text-muted-foreground hover:text-foreground'
+  // The hero is white in light mode and dark in dark mode, so white text only fits the latter.
+  const whiteOnHero = onHero && isDark
+  const textClass = whiteOnHero ? 'text-white' : onHero ? 'text-echo-dark' : 'text-foreground'
+  const mutedClass = whiteOnHero
+    ? 'text-white/75 hover:text-white'
+    : onHero
+      ? 'text-echo-ink/70 hover:text-echo-dark'
+      : 'text-muted-foreground hover:text-foreground'
 
   return (
     <header className="fixed inset-x-0 top-0 z-50">
@@ -69,10 +75,10 @@ export function TopBar() {
             <span
               className={cn(
                 'grid size-7 place-items-center rounded-full ring-1',
-                onHero ? 'bg-white/20 ring-white/40' : 'bg-echo/15 ring-echo/40'
+                whiteOnHero ? 'bg-white/20 ring-white/40' : 'bg-echo/15 ring-echo/40'
               )}
             >
-              <span className={cn('size-2 rounded-full', onHero ? 'bg-white' : 'bg-echo')} />
+              <span className={cn('size-2 rounded-full', whiteOnHero ? 'bg-white' : 'bg-echo')} />
             </span>
             Echo
           </a>
@@ -86,26 +92,11 @@ export function TopBar() {
           </nav>
 
           <div className="ml-auto flex items-center gap-2">
-            <button
-              type="button"
-              onClick={toggle}
-              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-              className={cn(
-                'inline-flex h-9 items-center gap-2 rounded-full border px-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-echo',
-                onHero
-                  ? 'border-white/35 bg-white/10 text-white hover:bg-white/20'
-                  : 'border-border bg-card text-foreground hover:border-echo'
-              )}
-            >
-              {isDark ? <SunMedium className="size-4" /> : <MoonStar className="size-4" />}
-              <span className="hidden sm:inline">{isDark ? 'Light' : 'Dark'}</span>
-            </button>
-
             <Link
               to="/login"
               className={cn(
                 'inline-flex h-9 items-center rounded-full px-4 text-sm font-semibold transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-echo',
-                onHero ? 'bg-white text-echo-ink' : 'bg-echo text-echo-ink'
+                whiteOnHero ? 'bg-white text-echo-ink' : 'bg-echo text-echo-ink'
               )}
             >
               Sign in
@@ -119,7 +110,7 @@ export function TopBar() {
               aria-label={open ? 'Close menu' : 'Open menu'}
               className={cn(
                 'grid size-9 place-items-center rounded-full border transition-colors lg:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-echo',
-                onHero ? 'border-white/35 bg-white/10 text-white' : 'border-border bg-card text-foreground'
+                whiteOnHero ? 'border-white/35 bg-white/10 text-white' : 'border-border bg-card text-foreground'
               )}
             >
               {open ? <X className="size-5" /> : <Menu className="size-5" />}

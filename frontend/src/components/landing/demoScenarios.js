@@ -118,6 +118,18 @@ export const SCENARIOS = [
   },
 ]
 
+/**
+ * Short lines of call dialogue for the hero ticker, drawn from the scenarios
+ * above. Intros are skipped and long lines are left out so each pill reads at
+ * a glance. Clicking a line replays its scenario in the console.
+ */
+export const TRANSCRIPT_LINES = SCENARIOS.flatMap((s) => {
+  const biz = s.businesses[s.bestIndex]?.name || 'Business'
+  return s.call
+    .filter((l) => !l.text.startsWith('Hi, this is Echo') && l.text.length <= 88)
+    .map((l) => ({ who: l.who, speaker: l.who === 'echo' ? 'Echo' : biz, text: l.text, scenarioId: s.id }))
+})
+
 export const MARQUEE_PROMPTS = [
   ...SCENARIOS.map((s) => ({ text: s.prompt, scenarioId: s.id })),
   { text: 'Call the pharmacy and ask if my refill is ready.' },

@@ -16,7 +16,7 @@ export function VibrationField() {
       </div>
       {Array.from({ length: RINGS }, (_, i) => (
         <div key={i} className="pointer-events-none absolute inset-0">
-          <div className="echo-ring size-full rounded-full border border-white/50 opacity-0 dark:border-[#9fe9bd]/50" />
+          <div className="echo-ring size-full rounded-full border-[1.5px] border-echo-dark/80 opacity-0 dark:border dark:border-[#9fe9bd]/50" />
         </div>
       ))}
     </>

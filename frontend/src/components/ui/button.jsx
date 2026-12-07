@@ -12,9 +12,9 @@ const buttonVariants = cva(
         default:
           'bg-primary text-primary-foreground shadow-lg shadow-black/10 hover:-translate-y-0.5 hover:shadow-xl active:translate-y-0',
         onEcho:
-          'bg-white text-echo-ink shadow-[0_16px_40px_-16px_rgba(0,0,0,0.55)] hover:-translate-y-0.5 hover:bg-white active:translate-y-0 dark:bg-echo dark:text-echo-ink dark:shadow-[0_16px_40px_-16px_rgba(37,211,102,0.45)]',
+          'bg-echo-deep text-white shadow-[0_16px_40px_-16px_rgba(20,179,79,0.55)] hover:-translate-y-0.5 hover:bg-echo-dark active:translate-y-0 dark:bg-echo dark:text-echo-ink dark:shadow-[0_16px_40px_-16px_rgba(37,211,102,0.45)]',
         ghostOnEcho:
-          'border border-white/35 bg-white/10 text-white backdrop-blur-sm hover:-translate-y-0.5 hover:border-white/60 hover:bg-white/20 active:translate-y-0 dark:border-border dark:bg-card/80 dark:text-foreground dark:hover:border-echo/60 dark:hover:bg-accent',
+          'border border-echo/40 bg-echo/5 text-echo-dark backdrop-blur-sm hover:-translate-y-0.5 hover:border-echo hover:bg-echo/10 active:translate-y-0 dark:border-border dark:bg-card/80 dark:text-foreground dark:hover:border-echo/60 dark:hover:bg-accent',
         outline:
           'border border-input bg-background hover:bg-accent hover:text-accent-foreground',
         ghost: 'hover:bg-accent hover:text-accent-foreground',
