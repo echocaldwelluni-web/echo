@@ -1,47 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { CalendarDays, Clock, HelpCircle, MessageCircle, PhoneMissed, RefreshCw } from 'lucide-react'
+import { ArrowDown, CalendarDays, Clock, HelpCircle, MessageCircle, PhoneMissed, RefreshCw } from 'lucide-react'
 
 import { useInView } from '@/components/landing/useInView'
 import { prefersReducedMotion } from '@/lib/motion'
 import { cn } from '@/lib/utils'
-
-/* ------------------------------------------------------------------ */
-/* Small helpers                                                        */
-/* ------------------------------------------------------------------ */
-
-/** Splits a line into words that rise in one after another. */
-function Words({ text, active, from = 0, step = 60, className }) {
-  return text.split(' ').map((w, i) => (
-    <span key={i} className="inline-block overflow-hidden align-bottom">
-      <span
-        className={cn('problem-word inline-block', active && 'is-in', className)}
-        style={{ transitionDelay: `${from + i * step}ms` }}
-      >
-        {w}&nbsp;
-      </span>
-    </span>
-  ))
-}
-
-function useCountUp(active, target, ms = 1600) {
-  const [v, setV] = useState(0)
-  useEffect(() => {
-    if (!active) return undefined
-    if (prefersReducedMotion()) { setV(target); return undefined }
-    const start = performance.now()
-    let raf = 0
-    const tick = (now) => {
-      const p = Math.min(1, (now - start) / ms)
-      setV(Math.round((1 - Math.pow(1 - p, 3)) * target))
-      if (p < 1) raf = requestAnimationFrame(tick)
-    }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
-  }, [active, target, ms])
-  return v
-}
-
-const mmss = (secs) => `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`
+import { useCountUp, mmss } from '@/components/landing/motionBits'
 
 /** A small live pill: the hold that never ends. */
 function OnHold({ active }) {
@@ -176,6 +139,29 @@ function PainCard({ pain, index, active }) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Hand-off into "Why it matters"                                       */
+/* ------------------------------------------------------------------ */
+
+function Handoff() {
+  const [ref, inView] = useInView({ threshold: 0.6 })
+  return (
+    <div ref={ref} className="mt-10 flex flex-col items-center">
+      <span aria-hidden="true" className="relative h-24 w-px overflow-hidden bg-border">
+        <span className={cn('problem-thread absolute inset-0 origin-top bg-echo', inView && 'is-in')} />
+        <span className={cn('problem-pulse absolute left-1/2 top-0 size-1.5 -translate-x-1/2 rounded-full bg-echo shadow-[0_0_10px_rgba(37,211,102,0.9)] opacity-0', inView && 'is-in')} />
+      </span>
+      <span
+        className={cn('problem-card mt-4 inline-flex items-center gap-2.5 rounded-full border border-echo/30 bg-white/80 py-2.5 pl-4 pr-3 text-sm font-medium text-foreground backdrop-blur-md dark:border-border dark:bg-card/80', inView && 'is-in')}
+        style={{ transitionDelay: '600ms' }}
+      >
+        Now hand it to Echo
+        <ArrowDown className="size-4 text-echo-dark problem-nudge dark:text-echo" />
+      </span>
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ */
 /* The section                                                          */
 /* ------------------------------------------------------------------ */
 
@@ -184,7 +170,7 @@ export function TheProblem() {
   const [gridRef, gridIn] = useInView({ threshold: 0.15 })
 
   return (
-    <section id="problem" className="relative isolate overflow-hidden bg-background pb-24 pt-8 lg:pb-32 lg:pt-12">
+    <section id="problem" className="relative isolate overflow-hidden bg-background pb-10 pt-8 lg:pb-12 lg:pt-12">
       {/* ambient: a soft wash that carries on from the demo, plus two drifting blobs */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-[linear-gradient(180deg,rgba(37,211,102,0.06),transparent_30%)]" />
       <div aria-hidden="true" className="problem-blob pointer-events-none absolute -left-[10%] top-[10%] -z-10 size-[42vw] rounded-full bg-[radial-gradient(circle,rgba(37,211,102,0.16),transparent_65%)] blur-3xl" />
@@ -192,18 +178,13 @@ export function TheProblem() {
 
       <div className="container relative">
         <div ref={headRef} className="grid gap-8 lg:grid-cols-[1.1fr_0.9fr] lg:items-end lg:gap-16">
-          <div>
-            <span className={cn('problem-word inline-flex items-center gap-2 rounded-full bg-secondary px-3.5 py-1.5 text-sm text-foreground', headIn && 'is-in')}>
+          <div className={cn('reveal max-w-[40rem]', headIn && 'is-in')}>
+            <span className="inline-flex items-center gap-2 rounded-full bg-secondary px-3.5 py-1.5 text-sm text-foreground">
               <span className={cn('size-2 rounded-full bg-echo', headIn && 'problem-blink')} />
               The problem
             </span>
             <h2 className="mt-6 text-balance text-[clamp(2rem,4.2vw,3.5rem)] font-[300] leading-[1.05] tracking-[-0.035em] text-foreground">
-              <span className="block">
-                <Words text="The problem isn’t making the call." active={headIn} from={120} />
-              </span>
-              <span className="block text-foreground/70">
-                <Words text="It’s everything that comes with it." active={headIn} from={520} />
-              </span>
+              Making the call is easy. Everything around it isn&rsquo;t.
             </h2>
           </div>
 
@@ -221,13 +202,16 @@ export function TheProblem() {
           </ol>
 
           {/* section close: a rule that draws out from the middle, with the last word on it */}
-          <div className="mt-16 flex items-center gap-5 lg:mt-20" style={{ transitionDelay: gridIn ? `${300 + 4 * STEP}ms` : '0ms' }}>
+          <div className="mt-16 flex items-center gap-5 lg:mt-20">
             <span aria-hidden="true" className={cn('problem-rule h-px flex-1 origin-right bg-gradient-to-l from-echo/60 to-transparent', gridIn && 'is-in')} style={{ transitionDelay: gridIn ? `${300 + 4 * STEP}ms` : '0ms' }} />
             <p className={cn('problem-word shrink-0 text-center text-[15px] text-muted-foreground', gridIn && 'is-in')} style={{ transitionDelay: gridIn ? `${300 + 4 * STEP}ms` : '0ms' }}>
               An afternoon gone, and still no answer.
             </p>
             <span aria-hidden="true" className={cn('problem-rule h-px flex-1 origin-left bg-gradient-to-r from-echo/60 to-transparent', gridIn && 'is-in')} style={{ transitionDelay: gridIn ? `${300 + 4 * STEP}ms` : '0ms' }} />
           </div>
+
+          {/* hand-off: a thread runs down into the next section */}
+          <Handoff />
         </div>
       </div>
     </section>
