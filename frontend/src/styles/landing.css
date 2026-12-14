@@ -377,7 +377,7 @@ html:has(.landing-root) {
   .landing-root .problem-nudge,
   .landing-root .why-caret,
   .landing-root .why-pop,
-  .landing-root .why-dots i { animation: none; }
+  .landing-root .why-dots i,
   .landing-root .why-before { opacity: 0; }
   .landing-root .problem-log { animation: none; opacity: 1; transform: none; }
   .landing-root .problem-wave,
