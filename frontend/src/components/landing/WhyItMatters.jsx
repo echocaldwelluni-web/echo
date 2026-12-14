@@ -1,104 +1,167 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { CalendarDays, Check, Clock, MessageCircle, PhoneMissed } from 'lucide-react'
 
-import { SectionHeading } from '@/components/landing/SectionHeading'
+import { prefersReducedMotion } from '@/lib/motion'
+
+import { useInView } from '@/components/landing/useInView'
+import { useCountUp, mmss } from '@/components/landing/motionBits'
 import { cn } from '@/lib/utils'
 
-const THESES = [
-  {
-    id: 'chore',
-    title: 'The phone call is the last chore that never got easier.',
-    body: 'Everything else moved to a screen and got faster. The call did not. Yet the most consequential small things in a life still happen on it: the appointment, the quote, the cancellation.',
-  },
-  {
-    id: 'acts',
-    title: 'A tool waits. An assistant acts.',
-    body: 'For forty years software has been something you operate. An assistant turns that around: you describe the outcome, it does the work, and it comes back to tell you what happened. That only holds if it can account for what it did.',
-  },
-  {
-    id: 'access',
-    title: 'Not everyone can make the call.',
-    body: 'For some people a call is effortless. For others it is a wall: the phone-averse, the second-language speaker, the hard of hearing, the person working through every office hour. When an assistant can make the call, a basic part of daily life becomes evenly available.',
-  },
-  {
-    id: 'mandate',
-    title: 'Speaking for someone has a price: honesty, and limits.',
-    body: 'The person who answers deserves to know they are talking to an assistant. The person it speaks for deserves to set the limits: what it may say, how long it may talk, when it must stop and ask. Those limits are what make handing anything over safe at all.',
-  },
+/* ------------------------------------------------------------------ */
+/* A small live exchange: you ask, Echo calls, the answer comes back     */
+/* ------------------------------------------------------------------ */
+
+const EXCHANGES = [
+  { ask: 'Move my dentist cleaning to next week.', reply: 'Done. Tuesday at 8 am. Confirmation texted.' },
+  { ask: 'Find a plumber who can come today.', reply: 'Hudson Pipe & Drain, 2 to 4 pm. $95 call-out, waived if you book.' },
+  { ask: 'Cancel my gym membership.', reply: 'Cancelled. Last bill on the 31st. Confirmation emailed.' },
 ]
 
-/** A sticky chapter list on the left; theses reveal on the right as you scroll. */
-export function WhyItMatters() {
-  const [active, setActive] = useState(0)
-  const refs = useRef([])
+function Exchange({ active }) {
+  const [i, setI] = useState(0)
+  const [typed, setTyped] = useState('')
+  const [phase, setPhase] = useState('typing') // typing | calling | done | out
 
   useEffect(() => {
-    if (!('IntersectionObserver' in window)) return undefined
-    const io = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((e) => {
-          if (e.isIntersecting) {
-            const i = Number(e.target.dataset.index)
-            setActive(i)
-            e.target.classList.add('is-in')
-          }
-        })
-      },
-      { rootMargin: '-40% 0px -45% 0px', threshold: 0 }
-    )
-    refs.current.forEach((el) => el && io.observe(el))
-    return () => io.disconnect()
-  }, [])
+    if (!active) return undefined
+    if (prefersReducedMotion()) { setTyped(EXCHANGES[0].ask); setPhase('done'); return undefined }
+    const { ask } = EXCHANGES[i]
+    let n = 0
+    const timers = []
+    setTyped('')
+    setPhase('typing')
+    const type = () => {
+      n += 1
+      setTyped(ask.slice(0, n))
+      if (n < ask.length) timers.push(setTimeout(type, 34))
+      else {
+        timers.push(setTimeout(() => setPhase('calling'), 450))
+        timers.push(setTimeout(() => setPhase('done'), 450 + 1500))
+        timers.push(setTimeout(() => setPhase('out'), 450 + 1500 + 2800))
+        timers.push(setTimeout(() => setI((v) => (v + 1) % EXCHANGES.length), 450 + 1500 + 2800 + 450))
+      }
+    }
+    timers.push(setTimeout(type, 300))
+    return () => timers.forEach(clearTimeout)
+  }, [active, i])
 
-  const jump = (i) => refs.current[i]?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  const out = phase === 'out'
+  return (
+    <div className={cn('flex flex-col gap-3 transition-opacity duration-400', out && 'opacity-0')} aria-live="polite">
+      {/* you */}
+      <div className="self-end rounded-2xl rounded-br-md bg-echo-ink px-4 py-2.5 text-[14.5px] text-white shadow-md dark:bg-echo dark:text-echo-ink">
+        {typed}
+        {phase === 'typing' && <span className="why-caret ml-0.5 inline-block h-[1em] w-[2px] translate-y-[2px] bg-current" />}
+      </div>
+
+      {/* echo */}
+      {(phase === 'calling' || phase === 'done' || out) && (
+        <div className="why-pop max-w-[88%] self-start rounded-2xl rounded-bl-md border border-echo/20 bg-white/80 px-4 py-3 text-[14.5px] text-foreground shadow-md backdrop-blur-md dark:border-border dark:bg-card/80">
+          {phase === 'calling' ? (
+            <span className="flex items-center gap-2 text-muted-foreground">
+              <span className="size-2 rounded-full bg-echo problem-blink" />
+              Echo is calling
+              <span className="why-dots" aria-hidden="true"><i /><i /><i /></span>
+            </span>
+          ) : (
+            <span className="flex items-start gap-2.5">
+              <span className="why-pop mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-echo text-echo-ink">
+                <Check className="size-3.5" strokeWidth={3} />
+              </span>
+              {EXCHANGES[i].reply}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* What that buys you                                                   */
+/* ------------------------------------------------------------------ */
+
+function HoldToZero({ active }) {
+  const v = useCountUp(active, 0, 2200, 1122)
+  return <span className="tabular-nums">{mmss(v)}</span>
+}
+
+/* The same four cards as "The problem", in the same order, turned around. */
+const GAINS = [
+  { icon: Clock, label: 'The waiting', before: '18:42', after: (a) => <HoldToZero active={a} />, copy: 'Echo waits on hold. You never do.' },
+  { icon: MessageCircle, label: 'The explaining', before: 'Again?', after: () => 'Once', copy: 'Tell Echo one time. It handles every retelling.' },
+  { icon: CalendarDays, label: 'The timing', before: '9\u20135', after: () => 'Any hour', copy: 'Ask at 11 pm. Echo calls when they open.' },
+  { icon: PhoneMissed, label: 'The uncertainty', before: 'What now?', after: () => 'Answered', copy: 'One summary: the answer, the price, the next step.' },
+]
+
+function Gain({ gain, index, active }) {
+  const Icon = gain.icon
+  const delay = active ? `${index * 120}ms` : '0ms'
+  const flip = active ? `${700 + index * 160}ms` : '0ms'
+  return (
+    <li
+      className={cn('problem-card flex h-full flex-col rounded-3xl border border-echo/15 bg-white/70 p-6 backdrop-blur-md dark:border-border dark:bg-card/70', active && 'is-in')}
+      style={{ transitionDelay: delay }}
+    >
+      <p className="flex items-center gap-2 text-[13px] font-semibold uppercase tracking-[0.08em] text-echo-dark dark:text-echo">
+        <Icon className="size-4" />
+        {gain.label}
+      </p>
+
+      {/* the old number leaves, the new one arrives */}
+      <div className="relative mt-4 h-[2.4rem] overflow-hidden">
+        <p
+          className={cn('why-before hero-display absolute inset-0 whitespace-nowrap text-[2.4rem] leading-none tracking-[-0.03em] text-muted-foreground/60 line-through decoration-echo/60 decoration-2', active && 'is-in')}
+          style={{ transitionDelay: flip }}
+        >
+          {gain.before}
+        </p>
+        <p
+          className={cn('why-after hero-display absolute inset-0 whitespace-nowrap text-[2.4rem] leading-none tracking-[-0.03em] text-foreground', active && 'is-in')}
+          style={{ transitionDelay: flip }}
+        >
+          {gain.after(active)}
+        </p>
+      </div>
+
+      <p className="mt-auto pt-5 text-[15.5px] font-medium leading-snug text-foreground">{gain.copy}</p>
+    </li>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+
+export function WhyItMatters() {
+  const [headRef, headIn] = useInView({ threshold: 0.25 })
+  const [gridRef, gridIn] = useInView({ threshold: 0.15 })
 
   return (
-    <section id="why" className="bg-background py-28 lg:py-40">
-      <div className="container grid gap-12 lg:grid-cols-[1fr_1.35fr] lg:gap-20">
-        <div className="lg:sticky lg:top-28 lg:self-start">
-          <SectionHeading
-            title="Why an assistant, and why everywhere."
-            lead="Echo begins with the phone. The reasons it should exist are bigger than that."
-          />
-          <ol className="mt-10 hidden gap-1 lg:grid" aria-label="Chapters">
-            {THESES.map((t, i) => (
-              <li key={t.id}>
-                <button
-                  type="button"
-                  onClick={() => jump(i)}
-                  aria-current={active === i ? 'true' : undefined}
-                  className={cn(
-                    'flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-echo',
-                    active === i ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
-                  )}
-                >
-                  <span
-                    className={cn(
-                      'h-px w-6 shrink-0 transition-all duration-300',
-                      active === i ? 'w-10 bg-echo' : 'bg-border'
-                    )}
-                  />
-                  <span className="truncate">{t.title}</span>
-                </button>
-              </li>
-            ))}
-          </ol>
+    <section id="why" className="relative overflow-hidden bg-background pb-24 pt-12 lg:pb-32 lg:pt-16">
+      <div aria-hidden="true" className="problem-blob pointer-events-none absolute -right-[10%] top-[20%] -z-10 size-[44vw] rounded-full bg-[radial-gradient(circle,rgba(37,211,102,0.14),transparent_65%)] blur-3xl" />
+
+      <div className="container relative">
+        <div ref={headRef} className="grid gap-10 lg:grid-cols-[1.1fr_0.9fr] lg:items-center lg:gap-16">
+          <div className={cn('reveal max-w-[40rem]', headIn && 'is-in')}>
+            <span className="inline-flex items-center gap-2 rounded-full bg-secondary px-3.5 py-1.5 text-sm text-foreground">
+              <span className={cn('size-2 rounded-full bg-echo', headIn && 'problem-blink')} />
+              Why it matters
+            </span>
+            <h2 className="mt-6 text-balance text-[clamp(2rem,4.2vw,3.5rem)] font-[300] leading-[1.05] tracking-[-0.035em] text-foreground">
+              Hand it to Echo. Get your afternoon back.
+            </h2>
+            <p className="mt-5 max-w-[32rem] text-[17px] leading-relaxed text-muted-foreground sm:text-lg">
+              You say what you need. Echo makes the call and comes back with the answer.
+            </p>
+          </div>
+
+          <div className={cn('problem-card mx-auto w-full max-w-[400px] lg:ml-auto', headIn && 'is-in')} style={{ transitionDelay: '500ms' }}>
+            <Exchange active={headIn} />
+          </div>
         </div>
 
-        <div className="space-y-24 lg:space-y-32">
-          {THESES.map((t, i) => (
-            <article
-              key={t.id}
-              ref={(el) => (refs.current[i] = el)}
-              data-index={i}
-              className="reveal max-w-[40rem] scroll-mt-32"
-            >
-              <h3 className="text-balance text-[clamp(1.5rem,2.6vw,2.125rem)] font-[300] leading-[1.15] tracking-[-0.025em] text-foreground">
-                {t.title}
-              </h3>
-              <p className="mt-5 text-[17px] leading-[1.7] text-muted-foreground">{t.body}</p>
-            </article>
-          ))}
-        </div>
+        <ol ref={gridRef} className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-4 lg:gap-6">
+          {GAINS.map((g, i) => <Gain key={g.label} gain={g} index={i} active={gridIn} />)}
+        </ol>
       </div>
     </section>
   )
