@@ -5,6 +5,7 @@ import { ArrowRight, PlayCircle } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { CallScene } from '@/components/landing/CallScene'
+import { Magnetic } from '@/components/landing/Magnetic'
 import { CategoryStrip } from '@/components/landing/CategoryStrip'
 import { prefersReducedMotion } from '@/lib/motion'
 import { useTheme } from '@/theme'
@@ -12,6 +13,7 @@ import { useTheme } from '@/theme'
 export function Hero({ onPick }) {
   const root = useRef(null)
   const tilt = useRef(null)
+  const title = useRef(null)
   const { isDark } = useTheme()
 
   useEffect(() => {
@@ -53,7 +55,7 @@ export function Hero({ onPick }) {
       onPointerMove={onPointerMove}
       onPointerLeave={onPointerLeave}
       className={`relative flex min-h-svh flex-col overflow-hidden pt-16 transition-colors duration-300 ${
-        isDark ? 'bg-background' : 'bg-white'
+        'bg-transparent'
       }`}
     >
       <div
@@ -68,7 +70,7 @@ export function Hero({ onPick }) {
         <div className="grid items-center gap-12 lg:grid-cols-2 lg:gap-10">
           <div className="relative z-10 max-w-[32rem]">
             <h1
-              data-reveal
+              ref={title}
               className={`hero-display text-balance text-[clamp(2.75rem,5.6vw,4.5rem)] leading-[1.04] tracking-[-0.03em] ${
                 isDark ? 'text-foreground' : 'text-echo-dark'
               }`}
@@ -86,18 +88,22 @@ export function Hero({ onPick }) {
             </p>
 
             <div data-reveal className="mt-9 flex flex-col gap-3 sm:flex-row sm:items-center">
-              <Button variant="onEcho" size="lg" className="group" asChild>
-                <Link to="/login?mode=signup">
-                  Try Echo
-                  <ArrowRight className="transition-transform duration-200 group-hover:translate-x-1" />
-                </Link>
-              </Button>
-              <Button variant="ghostOnEcho" size="lg" className="group" asChild>
-                <a href="#demo">
-                  <PlayCircle className="transition-transform duration-200 group-hover:scale-110" />
-                  Watch it make a call
-                </a>
-              </Button>
+              <Magnetic>
+                <Button variant="onEcho" size="lg" className="group" asChild>
+                  <Link to="/login?mode=signup">
+                    Try Echo
+                    <ArrowRight className="transition-transform duration-200 group-hover:translate-x-1" />
+                  </Link>
+                </Button>
+              </Magnetic>
+              <Magnetic strength={0.25}>
+                <Button variant="ghostOnEcho" size="lg" className="group" asChild>
+                  <a href="#demo">
+                    <PlayCircle className="transition-transform duration-200 group-hover:scale-110" />
+                    Watch it make a call
+                  </a>
+                </Button>
+              </Magnetic>
             </div>
           </div>
 

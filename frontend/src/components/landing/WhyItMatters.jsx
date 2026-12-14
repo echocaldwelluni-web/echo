@@ -136,7 +136,7 @@ export function WhyItMatters() {
   const [gridRef, gridIn] = useInView({ threshold: 0.15 })
 
   return (
-    <section id="why" className="relative overflow-hidden bg-background pb-24 pt-12 lg:pb-32 lg:pt-16">
+    <section id="why" className="relative overflow-hidden bg-transparent pb-24 pt-12 lg:pb-32 lg:pt-16">
       <div aria-hidden="true" className="problem-blob pointer-events-none absolute -right-[10%] top-[20%] -z-10 size-[44vw] rounded-full bg-[radial-gradient(circle,rgba(37,211,102,0.14),transparent_65%)] blur-3xl" />
 
       <div className="container relative">

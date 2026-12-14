@@ -136,7 +136,7 @@ export function LiveDemo({ scenarioId, playKey, onScenarioChange }) {
     <section
       id="demo"
       ref={ref}
-      className="relative isolate overflow-hidden bg-background py-28 text-foreground dark:text-white lg:py-36"
+      className="relative isolate overflow-hidden bg-transparent py-28 text-foreground dark:text-white lg:py-36"
     >
       <div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(70%_50%_at_50%_0%,rgba(37,211,102,0.10),transparent_60%)] dark:bg-[radial-gradient(70%_50%_at_50%_0%,rgba(37,211,102,0.16),transparent_60%)]" />
 

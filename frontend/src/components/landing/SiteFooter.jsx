@@ -10,7 +10,7 @@ const LINKS = [
 
 export function SiteFooter() {
   return (
-    <footer className="border-t bg-background">
+    <footer className="relative z-[1] border-t bg-background">
       <div className="container grid gap-10 py-14 md:grid-cols-[1.4fr_1fr_1fr]">
         <div>
           <span className="flex items-center gap-2.5 text-lg font-semibold tracking-tight text-foreground">

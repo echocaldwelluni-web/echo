@@ -73,7 +73,28 @@ export function CallScene() {
       })
     })
 
-    return () => scope.revert()
+    // Tell the background field each time a ring leaves the badge, so the
+    // dots can ride the rim. Same cadence as the ring animation above.
+    const announce = () => {
+      const badge = root.current?.querySelector('.echo-badge')
+      if (!badge) return
+      const r = badge.getBoundingClientRect()
+      window.dispatchEvent(new CustomEvent('echo:ring', {
+        detail: {
+          x: r.left + r.width / 2 + window.scrollX,
+          y: r.top + r.height / 2 + window.scrollY,
+          r0: r.width / 2,
+          duration: RING_GAP * RINGS_IN_FLIGHT,
+        },
+      }))
+    }
+    announce()
+    const ringTimer = setInterval(announce, RING_GAP)
+
+    return () => {
+      clearInterval(ringTimer)
+      scope.revert()
+    }
   }, [])
 
   return (
