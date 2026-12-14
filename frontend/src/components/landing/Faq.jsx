@@ -27,7 +27,7 @@ export function Faq() {
   const [open, setOpen] = useState(0)
 
   return (
-    <section id="faq" className="bg-background py-28 lg:py-40">
+    <section id="faq" className="relative bg-transparent py-28 lg:py-40">
       <div className="container grid gap-10 lg:grid-cols-[1fr_1.4fr] lg:gap-16">
         <SectionHeading title="Before you let it make a call." />
 

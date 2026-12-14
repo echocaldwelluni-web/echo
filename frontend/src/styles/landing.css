@@ -125,7 +125,10 @@ html:has(.landing-root) {
 }
 .landing-root section[id] {
   scroll-margin-top: 64px;
+  position: relative;
+  z-index: 1;
 }
+.landing-root > header, .landing-root > footer { position: relative; z-index: 1; }
 
 .landing-root .reveal {
   opacity: 0;

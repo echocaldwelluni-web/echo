@@ -26,7 +26,7 @@ export function Principles() {
   const decided = Object.keys(decisions).length
 
   return (
-    <section id="principles" className="bg-secondary py-28 lg:py-40">
+    <section id="principles" className="relative bg-secondary/70 py-28 backdrop-blur-[2px] lg:py-40">
       <div className="container">
         <SectionHeading
           title="What an assistant owes the person it speaks for."

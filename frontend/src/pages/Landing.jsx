@@ -3,7 +3,8 @@ import { Navigate } from 'react-router-dom'
 
 import { Hero } from '@/components/landing/Hero'
 import { TopBar } from '@/components/landing/TopBar'
-import { ThemeSwitch } from '@/components/landing/ThemeSwitch'
+import { PullCord } from '@/components/landing/PullCord'
+import { EchoField } from '@/components/landing/EchoField'
 import { LiveDemo } from '@/components/landing/LiveDemo'
 import { TheProblem } from '@/components/landing/TheProblem'
 import { WhyItMatters } from '@/components/landing/WhyItMatters'
@@ -57,8 +58,9 @@ export default function Landing() {
 
   return (
     <div className="landing-root relative">
+      <EchoField className="pointer-events-none fixed inset-0 z-0 [mask-image:linear-gradient(180deg,transparent_0,transparent_64px,#000_120px)]" />
       <TopBar />
-      <ThemeSwitch />
+      <PullCord />
       <Hero onPick={pickPrompt} />
       <LiveDemo scenarioId={scenarioId} playKey={playKey} onScenarioChange={playScenario} />
       <TheProblem />

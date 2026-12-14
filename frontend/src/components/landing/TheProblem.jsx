@@ -170,7 +170,7 @@ export function TheProblem() {
   const [gridRef, gridIn] = useInView({ threshold: 0.15 })
 
   return (
-    <section id="problem" className="relative isolate overflow-hidden bg-background pb-10 pt-8 lg:pb-12 lg:pt-12">
+    <section id="problem" className="relative isolate overflow-hidden bg-transparent pb-10 pt-8 lg:pb-12 lg:pt-12">
       {/* ambient: a soft wash that carries on from the demo, plus two drifting blobs */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-[linear-gradient(180deg,rgba(37,211,102,0.06),transparent_30%)]" />
       <div aria-hidden="true" className="problem-blob pointer-events-none absolute -left-[10%] top-[10%] -z-10 size-[42vw] rounded-full bg-[radial-gradient(circle,rgba(37,211,102,0.16),transparent_65%)] blur-3xl" />
