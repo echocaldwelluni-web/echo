@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { quickCallApi } from '../../api/quickcall'
 import { useQuickCallStatus } from './useQuickCallStatus'
 import { Transcript } from './CallStatusModal'
+import VoiceField from '../VoiceField'
 
 const DONE = ['completed', 'failed', 'no-answer', 'busy', 'error']
 const ERR = ['failed', 'no-answer', 'busy', 'error']
@@ -162,17 +163,19 @@ function ComposeBody({ prompt, setPrompt, error, onSubmit, onPlan, planning, pla
       <label className="qc-label" htmlFor="qc-prompt">
         {planned ? 'Echo\u2019s call plan' : 'What should we do on this call?'}
       </label>
-      <textarea
-        id="qc-prompt"
-        ref={ref}
-        className={`qc-textarea ${planned ? 'qc-textarea--plan' : ''}`}
-        placeholder={"Include the number. e.g. \"call 512 555 0142, dentist, cleaning soon, no insurance, what does it cost\""}
-        value={prompt}
-        onChange={(e) => setPrompt(e.target.value)}
-        onKeyDown={onKeyDown}
-        rows={planned ? 14 : 6}
-        disabled={planning}
-      />
+      <VoiceField value={prompt} onChange={setPrompt} disabled={planning}>
+        <textarea
+          id="qc-prompt"
+          ref={ref}
+          className={`qc-textarea ${planned ? 'qc-textarea--plan' : ''}`}
+          placeholder={"Include the number. e.g. \"call 512 555 0142, dentist, cleaning soon, no insurance, what does it cost\""}
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          onKeyDown={onKeyDown}
+          rows={planned ? 14 : 6}
+          disabled={planning}
+        />
+      </VoiceField>
 
       <div className="qc-plan-row">
         {planned ? (
